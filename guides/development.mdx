@@ -1,7 +1,7 @@
 ---
-title: "Develop a Probot App Locally"
+title: "Probot Local Development: Setup, Configure, and Debug"
 sidebarTitle: "Development"
-description: "Set up a local Probot development environment, configure your GitHub App, and run your app with live webhook delivery via smee.io."
+description: "Set up a local Probot development environment, configure your GitHub App, and receive live webhooks via smee.io proxy for rapid iteration."
 ---
 
 Local development with Probot is designed to be fast and low-friction. Probot's built-in setup wizard registers your GitHub App and populates your `.env` file automatically, while [smee.io](https://smee.io) proxies live GitHub webhook events to your local machine so you can iterate without deploying anything.
@@ -226,7 +226,7 @@ Sometimes `probot run ./index.js` doesn't give you enough control — for exampl
     startServer();
     ```
 
-    The `server` instance exposes the underlying `Probot` instance at `server.probotApp`.
+    The `server` instance handles webhook routing and HTTP serving; the underlying `Probot` instance is initialised internally by the server during startup.
   </Tab>
 
   <Tab title="Using createNodeMiddleware">

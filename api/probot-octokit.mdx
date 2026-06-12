@@ -21,7 +21,7 @@ import { ProbotOctokit } from "probot";
 | `@octokit/plugin-retry` | Automatically retries failed requests on `5xx` responses with exponential back-off |
 | `@octokit/plugin-throttling` | Enforces GitHub's primary and secondary rate limits, retrying after the appropriate wait window |
 | `@octokit/plugin-paginate-rest` | Adds `octokit.paginate()` for transparently iterating over all pages of a paginated response |
-| `@octokit/plugin-rest-endpoint-methods` | Adds fully-typed convenience methods such as `octokit.issues.createComment()` for every GitHub REST endpoint |
+| `@octokit/plugin-rest-endpoint-methods` | Adds fully-typed convenience methods such as `octokit.rest.issues.createComment()` for every GitHub REST endpoint |
 | `@octokit/plugin-enterprise-compatibility` | Adjusts API paths for compatibility with GitHub Enterprise Server |
 | `@probot/octokit-plugin-config` | Adds `octokit.config.get()` for reading `.github/*.yml` configuration files from a repository |
 
@@ -40,7 +40,7 @@ const octokit = new ProbotOctokit({
   },
 });
 
-const { data } = await octokit.issues.listForRepo({
+const { data } = await octokit.rest.issues.listForRepo({
   owner: "octocat",
   repo: "hello-world",
 });

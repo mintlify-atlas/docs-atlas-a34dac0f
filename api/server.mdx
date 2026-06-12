@@ -72,6 +72,23 @@ Creates a new `Server` instance. The server is **not** started until you call `s
 
 ## Instance Methods
 
+### `server.addHandler(handler)`
+
+Registers a low-level Node.js request handler directly on the server. The handler has the signature `(req, res) => void | boolean | Promise<void | boolean>`. Return `true` (or a truthy value) to signal that the request was handled; return nothing or `false` to pass to the next handler.
+
+This is normally called for you by `loadHandlerFactory()` or via the `addHandler` callback in `ApplicationFunctionOptions`, but you can call it directly for simple cases.
+
+```js
+server.addHandler(async (req, res) => {
+  if (req.url === "/health" && req.method === "GET") {
+    res.writeHead(200, { "Content-Type": "text/plain" }).end("OK");
+    return true;
+  }
+});
+```
+
+---
+
 ### `server.load(appFn)`
 
 Loads an `ApplicationFunction` into the server's internal `Probot` instance. The function is invoked with `(app, options)` where `app` is the `Probot` instance and `options` includes `cwd` and `addHandler`.
@@ -192,11 +209,16 @@ console.log(server.host); // e.g. "localhost" or "127.0.0.1"
 
 ---
 
-### `server.probotApp`
+### `server.version`
 
-**Type:** `Probot`
+**Type:** `string`
 
-The internal `Probot` instance created by the server during initialization. Available after `start()` (or after the first `load()` call triggers `#initialize()`). Useful if you need direct access to the `Probot` instance after the server is running.
+The currently installed Probot version string. Also available as the static `Server.version`. Identical to `Probot.version`.
+
+```js
+console.log(server.version); // e.g. "13.4.2"
+console.log(Server.version); // e.g. "13.4.2"
+```
 
 ---
 

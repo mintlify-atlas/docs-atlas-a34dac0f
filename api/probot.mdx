@@ -72,6 +72,26 @@ Creates a new Probot instance. Either `appId` + `privateKey` **or** `githubToken
   The URL path that the webhook handler will be mounted on. Defaults to `"/api/github/webhooks"`.
 </ParamField>
 
+<ParamField body="webhookProxy" type="string">
+  A [smee.io](https://smee.io) channel URL for forwarding webhook events to a local server during development. Only used when running via `Server`.
+</ParamField>
+
+<ParamField body="logLevelInString" type="boolean">
+  When `true`, the log level is emitted as a string (e.g. `"info"`) instead of a numeric value in JSON log output. Defaults to `false`.
+</ParamField>
+
+<ParamField body="logMessageKey" type="string">
+  The key used for the log message field in JSON log output. Overrides the pino default of `"msg"`.
+</ParamField>
+
+<ParamField body="sentryDsn" type="string">
+  A [Sentry](https://sentry.io) DSN string. When provided, Probot reports errors to Sentry automatically.
+</ParamField>
+
+<ParamField body="request" type="RequestRequestOptions">
+  Custom options forwarded to every `@octokit/request` call (e.g. custom `fetch`, `agent`, or `timeout`).
+</ParamField>
+
 ---
 
 ## Static Members

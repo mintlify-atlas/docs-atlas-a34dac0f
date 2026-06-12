@@ -16,23 +16,23 @@ import { createProbot } from "probot";
 
 ```ts
 function createProbot(options?: {
-  overrides?: Partial<Options>;
-  defaults?: Partial<Options>;
-  env?: NodeJS.ProcessEnv;
+  overrides?: Options;
+  defaults?: Options;
+  env?: Partial<NodeJS.ProcessEnv>;
 }): Probot
 ```
 
 ## Parameters
 
-<ParamField path="options.overrides" type="Partial<Options>">
+<ParamField path="options.overrides" type="Options">
   Options that take the highest precedence, overriding both `defaults` and any matching environment variables. Use this to enforce specific values regardless of what is set in the environment — for example, a hard-coded webhook secret in a test fixture.
 </ParamField>
 
-<ParamField path="options.defaults" type="Partial<Options>">
+<ParamField path="options.defaults" type="Options">
   Fallback options that are applied when the corresponding environment variable is not set. Use this to supply sensible defaults for local development without overriding production environment variables.
 </ParamField>
 
-<ParamField path="options.env" type="NodeJS.ProcessEnv">
+<ParamField path="options.env" type="Partial<NodeJS.ProcessEnv>">
   The environment variable map to read configuration from. Defaults to `process.env`. Pass a custom object to isolate `createProbot()` from the real process environment, which is especially useful in tests.
 </ParamField>
 

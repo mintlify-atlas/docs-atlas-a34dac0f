@@ -1,5 +1,5 @@
 ---
-title: "Probot: Build GitHub Apps with Node.js"
+title: "Probot: Build GitHub Apps with Node.js and TypeScript"
 sidebarTitle: "Home"
 description: "Probot is a Node.js framework for building GitHub Apps. Handle webhooks, authenticate with GitHub, and automate your workflow in minutes."
 ---
@@ -34,9 +34,12 @@ A Probot app is a Node.js module that exports a function. When GitHub sends a we
 ```js index.js
 export default (app) => {
   app.on("issues.opened", async (context) => {
-    const comment = context.issue({ body: "Thanks for opening this issue!" });
-    return context.octokit.issues.createComment(comment);
+    const issueComment = context.issue({
+      body: "Thanks for opening this issue!",
+    });
+    return context.octokit.issues.createComment(issueComment);
   });
+  // ...
 };
 ```
 

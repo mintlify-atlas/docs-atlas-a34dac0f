@@ -1,5 +1,5 @@
 ---
-title: "The Probot Context Object"
+title: "Probot Context Object: Payload, Octokit, and Helpers"
 sidebarTitle: "Context"
 description: "Understand the Context object passed to every Probot webhook handler — access event payloads, authenticated Octokit, logging, and repository helpers."
 ---
@@ -93,7 +93,7 @@ app.on("pull_request.opened", async (context) => {
 
 ## Reading App Configuration
 
-`context.config(fileName, defaults?, mergeOptions?)` reads a YAML configuration file from the `.github` directory of the repository that triggered the event. This lets repository owners customize your app's behaviour per-repo without touching your code.
+`context.config(fileName, defaultConfig?, deepMergeOptions?)` reads a YAML configuration file from the `.github` directory of the repository that triggered the event. This lets repository owners customize your app's behaviour per-repo without touching your code.
 
 ```js
 app.on("push", async (context) => {
@@ -145,6 +145,8 @@ greeting: "Hello from the repo config!"
 <Note>
   For security, configuration is always read from the **default branch** of the repository. Config changes in pull requests from forks or feature branches are intentionally ignored.
 </Note>
+
+The `_extends` feature and the underlying file-loading logic are provided by the [`@probot/octokit-plugin-config`](https://github.com/probot/octokit-plugin-config) plugin, which is automatically included in every Probot app. For lower-level control over how config files are read and merged, you can call `context.octokit.config.get(options)` directly.
 
 ## Preventing Bot Loops
 

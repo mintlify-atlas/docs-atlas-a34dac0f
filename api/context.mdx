@@ -47,7 +47,7 @@ async function handleIssue(context: Context<"issues.opened">) {
 
 ### `context.name`
 
-**Type:** `string`
+**Type:** `WebhookEvents`
 
 The top-level webhook event name, e.g. `"issues"`, `"pull_request"`, `"push"`. This is the event _family_ name without the action suffix.
 
@@ -231,7 +231,7 @@ app.on("pull_request.opened", async (context) => {
 
 ---
 
-### `context.config(fileName, defaults?, mergeOptions?)`
+### `context.config(fileName, defaultConfig?, deepMergeOptions?)`
 
 Asynchronously reads a YAML (or JSON) configuration file from the `.github/` directory of the repository and returns it as a typed object. Configuration is only loaded from the repository's **default branch** — changes in pull requests from different branches or forks are ignored for security.
 
@@ -251,7 +251,7 @@ public async config<T>(
   An object of default values. When the file exists, its values are deep-merged on top of these defaults using [deepmerge](https://github.com/TehShrike/deepmerge). When the file does not exist, the defaults are returned as-is.
 </ParamField>
 
-<ParamField body="mergeOptions" type="MergeOptions">
+<ParamField body="deepMergeOptions" type="MergeOptions">
   Options passed directly to `deepmerge` to control how arrays and objects are merged. See the [deepmerge documentation](https://github.com/TehShrike/deepmerge#options) for available options.
 </ParamField>
 

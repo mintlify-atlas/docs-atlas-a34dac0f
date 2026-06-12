@@ -1,5 +1,5 @@
 ---
-title: "Test Your Probot App with Jest and Nock"
+title: "Testing Your Probot App with Jest, Nock, and Fixtures"
 sidebarTitle: "Testing"
 description: "Write unit and integration tests for Probot apps using Jest and nock to mock GitHub API calls without real webhook events or network requests."
 ---
@@ -21,7 +21,7 @@ import { Probot, ProbotOctokit } from "probot";
 
 const probot = new Probot({
   githubToken: "test",
-  Octokit: ProbotOctokit.defaults((instanceOptions) => {
+  Octokit: ProbotOctokit.defaults((instanceOptions: any) => {
     return {
       ...instanceOptions,
       retry: { enabled: false },
@@ -57,7 +57,7 @@ describe("My Probot app", () => {
     probot = new Probot({
       githubToken: "test",
       // Disable throttling & retrying requests for easier testing
-      Octokit: ProbotOctokit.defaults((instanceOptions) => {
+      Octokit: ProbotOctokit.defaults((instanceOptions: any) => {
         return {
           ...instanceOptions,
           retry: { enabled: false },
@@ -145,8 +145,8 @@ const probot = new Probot({
 });
 
 probot.log.info("test");
-// `output` is now:
-// [ { level: 30, time: 1600619283012, pid: 44071, hostname: '...', msg: 'test' } ]
+// output is now:
+// [ { level: 30, time: 1600619283012, pid: 44071, hostname: 'Gregors-MacBook-Pro.local', msg: 'test' } ]
 ```
 
 Each log entry is pushed into the `output` array as a parsed object, so you can use normal Jest matchers to assert on log messages and structured fields.

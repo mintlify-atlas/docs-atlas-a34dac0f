@@ -1,7 +1,7 @@
 ---
-title: "Storing Data in Your Probot App"
+title: "Data Persistence Strategies for Probot GitHub Apps"
 sidebarTitle: "Persistence"
-description: "Choose the right persistence strategy for your Probot app — from using GitHub's own APIs as a datastore to integrating MongoDB, MySQL, Postgres, or Firebase."
+description: "Store data in your Probot app using GitHub APIs, or integrate MongoDB, MySQL, Postgres, or Firebase for more advanced persistence needs."
 ---
 
 Most Probot apps don't need a dedicated database. GitHub's APIs already expose rich, queryable data — issues, pull requests, comments, labels, statuses, and repository files — and for the majority of GitHub App use-cases that is more than enough. Adding external storage increases operational complexity, so it's worth reaching for GitHub-native storage first before introducing a separate database.
