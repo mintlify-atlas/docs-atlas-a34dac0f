@@ -1,0 +1,189 @@
+---
+title: "Configure Your Probot App with Environment Variables"
+sidebarTitle: "Configuration"
+description: "Reference for all Probot environment variables and programmatic options — App ID, private key, webhook secret, logging, ports, and more."
+---
+
+Probot is configured through environment variables, which are loaded automatically from a `.env` file in your project root at startup (via the [`dotenv`](https://www.npmjs.com/package/dotenv) package). You can also pass options directly when instantiating `Probot` programmatically. Here is a minimal `.env` file to get a local development app running:
+
+```bash
+APP_ID=1234
+PRIVATE_KEY_PATH=private-key.pem
+WEBHOOK_SECRET=development
+```
+
+All environment variables listed below can be provided either in `.env` or as real environment variables in your deployment environment. Environment variables always take precedence over defaults.
+
+<Tip>
+  For full details on `.env` file syntax — multi-line values, comments, quoting, and variable expansion — see the [dotenv documentation](https://www.npmjs.com/package/dotenv#rules).
+</Tip>
+
+## Required Configuration
+
+These three values must be present for Probot to authenticate as your GitHub App and validate incoming webhooks.
+
+<ParamField path="APP_ID" type="string" required>
+  The App ID assigned to your GitHub App. Found on your GitHub App's settings page under **General → About**. Maps to `new Probot({ appId })` programmatically.
+
+  _Example: `1234`_
+</ParamField>
+
+<ParamField path="PRIVATE_KEY" type="string">
+  The full contents of the private key for your GitHub App, as a PEM-encoded string. If your deployment environment does not support multi-line environment variables, base64-encode the key first and Probot will decode it automatically. See the [Deployment docs](/guides/deployment) for provider-specific instructions.
+
+  Use either `PRIVATE_KEY` or `PRIVATE_KEY_PATH` — not both. Maps to `new Probot({ privateKey })` programmatically.
+</ParamField>
+
+<ParamField path="PRIVATE_KEY_PATH" type="string">
+  Path to the `.pem` file downloaded from your GitHub App registration page. Probot reads the file at startup. Use this instead of `PRIVATE_KEY` when running locally and you can reference files directly.
+
+  _Example: `private-key.pem`_
+</ParamField>
+
+<ParamField path="WEBHOOK_SECRET" type="string" required>
+  The webhook secret configured in your GitHub App settings. Probot uses this value to validate the `X-Hub-Signature-256` header on every incoming webhook request. Defaults to `development` if not set, but **you should always set an explicit secret** in production. Maps to `new Probot({ secret })` programmatically.
+
+  _Example: `a-long-random-string`_
+</ParamField>
+
+## Webhook Options
+
+<ParamField path="WEBHOOK_PROXY_URL" type="string">
+  A [smee.io](https://smee.io) channel URL that forwards GitHub webhook events to your local machine during development. Go to [https://smee.io/new](https://smee.io/new) to create a channel. Maps to `new Server({ webhookProxy })`.
+
+  _Example: `https://smee.io/your-custom-url`_
+</ParamField>
+
+<ParamField path="WEBHOOK_PATH" type="string">
+  The URL path on which Probot listens for incoming webhook `POST` requests. Maps to `new Server({ webhookPath })`.
+
+  _Default: `/api/github/webhooks`_
+</ParamField>
+
+## Server Options
+
+<ParamField path="PORT" type="number">
+  The port on which the local HTTP server listens. Maps to `new Server({ port })`.
+
+  _Default: `3000`_
+</ParamField>
+
+<ParamField path="HOST" type="string">
+  The hostname or IP address on which the local HTTP server binds. Useful when you need to bind to a specific network interface. Maps to `new Server({ host })`.
+
+  _Example: `0.0.0.0`_
+</ParamField>
+
+## Logging Options
+
+Probot uses [pino](https://getpino.io/) for structured logging. All log output goes to `stdout`.
+
+<ParamField path="LOG_LEVEL" type="string">
+  Controls the minimum severity of log messages that are emitted. Valid values (from most to least verbose): `trace`, `debug`, `info`, `warn`, `error`, `fatal`, `silent`. Maps to `new pino({ level })`.
+
+  _Default: `info`_
+</ParamField>
+
+<ParamField path="LOG_FORMAT" type="string">
+  Controls the output format of log lines. Set to `json` for structured JSON output (recommended in production). Defaults to `pretty` (human-readable, colourised output for local development).
+
+  _Values: `json` | `pretty`_
+</ParamField>
+
+<ParamField path="LOG_LEVEL_IN_STRING" type="string">
+  When `LOG_FORMAT=json`, pino encodes the log level as an integer by default (`10` for trace, `20` for debug, etc.). Set this to `true` to print the level as a human-readable string instead: `{"level": "info"}`.
+
+  _Default: `false`_
+</ParamField>
+
+<ParamField path="LOG_MESSAGE_KEY" type="string">
+  The JSON key used for the log message field when `LOG_FORMAT=json`. Maps to `new pino({ messageKey })`.
+
+  _Default: `msg`_
+</ParamField>
+
+## Advanced Options
+
+<ParamField path="GHE_HOST" type="string">
+  The hostname of your GitHub Enterprise Server instance. When set, Probot points all API calls at this host instead of `api.github.com`. Maps to `new Probot({ Octokit: ProbotOctokit.defaults({ baseUrl }) })`.
+
+  _Example: `github.mycompany.com`_
+</ParamField>
+
+<ParamField path="GHE_PROTOCOL" type="string">
+  The protocol used to connect to your GitHub Enterprise Server instance. Only change this if your instance does not use HTTPS.
+
+  _Default: `https`_
+</ParamField>
+
+<ParamField path="GH_ORG" type="string">
+  The GitHub organization under which to register your app during the [manifest flow](https://docs.github.com/en/developers/apps/building-github-apps/creating-a-github-app-from-a-manifest). When set, the setup wizard registers the app at `https://github.com/organizations/ORG/settings/apps/new`. When unset, it registers for the authenticated user account.
+
+  _Example: `my-org`_
+</ParamField>
+
+<ParamField path="REDIS_URL" type="string">
+  A `redis://` connection URL for [ioredis](https://github.com/luin/ioredis#connect-to-redis). When set, Probot uses Redis as a shared back-end for `@octokit/plugin-throttling`, enabling rate-limit state to be shared across multiple Probot processes or servers. Maps to `new Probot({ redisConfig })`.
+
+  _Example: `redis://:secret@redis-123.redislabs.com:12345/0`_
+</ParamField>
+
+<ParamField path="SENTRY_DSN" type="string">
+  A [Sentry](https://sentry.io/) DSN. When set, Probot reports all unhandled errors thrown by your app's event handlers to Sentry automatically.
+
+  _Example: `https://1234abcd@sentry.io/12345`_
+</ParamField>
+
+## Programmatic Configuration
+
+When using Probot as a library you can pass all options directly to the constructor instead of relying on environment variables. The `Options` interface mirrors the environment variables:
+
+```ts
+import { Probot } from "probot";
+
+const app = new Probot({
+  appId: 1234,
+  privateKey: process.env.PRIVATE_KEY,
+  secret: process.env.WEBHOOK_SECRET,
+  logLevel: "info",
+});
+```
+
+The full `Options` interface (from `src/types.ts`) includes:
+
+| Option | Type | Env var equivalent |
+|---|---|---|
+| `appId` | `number \| string` | `APP_ID` |
+| `privateKey` | `string` | `PRIVATE_KEY` |
+| `secret` | `string` | `WEBHOOK_SECRET` |
+| `logLevel` | `"trace" \| "debug" \| "info" \| "warn" \| "error" \| "fatal"` | `LOG_LEVEL` |
+| `logFormat` | `"json" \| "pretty"` | `LOG_FORMAT` |
+| `logLevelInString` | `boolean` | `LOG_LEVEL_IN_STRING` |
+| `logMessageKey` | `string` | `LOG_MESSAGE_KEY` |
+| `sentryDsn` | `string` | `SENTRY_DSN` |
+| `port` | `number` | `PORT` |
+| `host` | `string` | `HOST` |
+| `webhookPath` | `string` | `WEBHOOK_PATH` |
+| `redisConfig` | `RedisOptions \| string` | `REDIS_URL` |
+| `baseUrl` | `string` | `GHE_HOST` (derived) |
+| `githubToken` | `string` | — |
+
+Use `Probot.defaults()` to create a subclass with baked-in defaults — useful for GitHub Enterprise deployments or shared test setups:
+
+```js
+import { Probot } from "probot";
+
+const EnterpriseProbot = Probot.defaults({
+  baseUrl: "https://github.mycompany.com/api/v3",
+});
+
+const app = new EnterpriseProbot({
+  appId: 42,
+  privateKey: myKey,
+  secret: mySecret,
+});
+```
+
+<Note>
+  `appId` and `privateKey` are always required unless you pass a `githubToken` directly (for GitHub Actions-style single-token usage). Omitting them will throw at construction time.
+</Note>

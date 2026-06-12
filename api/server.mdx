@@ -1,0 +1,281 @@
+---
+title: "Server Class — Probot HTTP Server API"
+sidebarTitle: "Server"
+description: "API reference for the Probot Server class — manage the HTTP server lifecycle, load app functions, and configure webhook and static file handling."
+---
+
+`Server` manages the HTTP server that receives GitHub webhooks. In most cases you don't need to instantiate it directly — the top-level `run()` helper creates and starts one for you. However, `Server` is useful in advanced setups where you need precise control over the server lifecycle, custom handlers, or programmatic start/stop (e.g. integration tests).
+
+## Import
+
+```js
+import { Server, Probot } from "probot";
+```
+
+---
+
+## Constructor
+
+### `new Server(options)`
+
+Creates a new `Server` instance. The server is **not** started until you call `server.start()`.
+
+<ParamField body="Probot" type="typeof Probot" required>
+  The `Probot` class (or a subclass returned by `Probot.defaults()`) that the server will instantiate internally. Use `Probot.defaults()` to bake in your app credentials so you don't have to pass them separately.
+</ParamField>
+
+<ParamField body="port" type="number">
+  TCP port to listen on. Defaults to `3000`. Can also be set via the `PORT` environment variable when using `run()`.
+</ParamField>
+
+<ParamField body="host" type="string">
+  Hostname or IP address to bind to. Defaults to `"localhost"`.
+</ParamField>
+
+<ParamField body="webhookPath" type="string">
+  The URL path at which GitHub webhook `POST` requests will be received. Defaults to `"/api/github/webhooks"`.
+</ParamField>
+
+<ParamField body="webhookProxy" type="string">
+  A [smee.io](https://smee.io) channel URL. When provided, the server subscribes to the smee channel and forwards events to the local server — useful for local development without exposing a public endpoint.
+
+  ```
+  https://smee.io/your-channel-id
+  ```
+</ParamField>
+
+<ParamField body="log" type="Logger">
+  A pre-configured [pino](https://getpino.io) logger. When omitted, `Server` creates one with default settings.
+</ParamField>
+
+<ParamField body="loggingOptions" type="object">
+  Options forwarded to [pino-http](https://github.com/pinojs/pino-http) for HTTP request logging. Accepts any `pino-http` configuration object (e.g. to suppress health-check log noise).
+</ParamField>
+
+<ParamField body="cwd" type="string">
+  Working directory passed to loaded `ApplicationFunction`s via `options.cwd`. Defaults to `process.cwd()`.
+</ParamField>
+
+<ParamField body="enablePing" type="boolean">
+  When `true` (the default), the server exposes a `GET /ping` health check endpoint that returns `200 OK`. Set to `false` to disable it.
+</ParamField>
+
+<ParamField body="enableNotFound" type="boolean">
+  When `true` (the default), the server returns `404 Not Found` for any request that is not handled by the webhook middleware or your custom handlers. Set to `false` to handle unmatched requests yourself.
+</ParamField>
+
+<ParamField body="enableStaticFiles" type="boolean">
+  When `true` (the default), the server serves static files. Set to `false` to disable this behaviour.
+</ParamField>
+
+---
+
+## Instance Methods
+
+### `server.load(appFn)`
+
+Loads an `ApplicationFunction` into the server's internal `Probot` instance. The function is invoked with `(app, options)` where `app` is the `Probot` instance and `options` includes `cwd` and `addHandler`.
+
+Returns `Promise<void>`. Must be called **before** `server.start()`.
+
+```js
+import myApp from "./app.js";
+
+await server.load(myApp);
+```
+
+You can call `server.load()` multiple times to compose several application functions:
+
+```js
+import appA from "./app-a.js";
+import appB from "./app-b.js";
+
+await server.load(appA);
+await server.load(appB);
+```
+
+---
+
+### `server.loadHandlerFactory(factory)`
+
+An advanced variant of `server.load()` for registering a `HandlerFactory` — a function that returns a raw Node.js `(req, res)` handler instead of registering webhook listeners on the `Probot` instance.
+
+```ts
+type HandlerFactory = (
+  app: Probot,
+  options: ApplicationFunctionOptions,
+) => Handler | Promise<Handler>;
+```
+
+Returns `Promise<void>`. Use this when you need to add custom routes (e.g. OAuth callbacks) alongside your webhook handlers.
+
+```js
+const factory = async (app, options) => {
+  return async (req, res) => {
+    if (req.url === "/setup" && req.method === "GET") {
+      res.writeHead(200).end("Setup page");
+      return true; // signal that this request was handled
+    }
+  };
+};
+
+await server.loadHandlerFactory(factory);
+```
+
+---
+
+### `server.start()`
+
+Initializes Probot, registers all handlers, and begins listening for incoming HTTP connections. Returns a `Promise<http.Server>` that resolves once the server is bound and listening.
+
+The startup sequence is:
+1. Creates the `Probot` instance (using `options.Probot`).
+2. Waits for `probot.ready()`.
+3. Registers built-in handlers (webhook middleware, `/ping`, static files).
+4. Appends any handlers added via `server.load()` or `server.loadHandlerFactory()`.
+5. Calls `httpServer.listen()` on the configured port and host.
+6. If `webhookProxy` is set, connects to the smee.io channel.
+
+```js
+const httpServer = await server.start();
+console.log(`Listening on http://localhost:${server.port}`);
+```
+
+<Warning>
+  If the configured port is already in use, `start()` will throw an error with a descriptive message. You can set the `PORT` environment variable to use a different port.
+</Warning>
+
+---
+
+### `server.stop()`
+
+Gracefully shuts down the HTTP server. Returns `Promise<void>` that resolves once all connections are closed.
+
+If a `webhookProxy` (smee.io) `EventSource` is open, it is closed first.
+
+```js
+await server.stop();
+console.log("Server stopped");
+```
+
+<Note>
+  Calling `stop()` when the server is not currently listening is a no-op — it resolves immediately.
+</Note>
+
+---
+
+## Properties
+
+### `server.port`
+
+**Type:** `number`
+
+The port the server is (or will be) listening on. Before `start()` is called this reflects the value passed in `options.port` (defaulting to `3000`). After `start()` it reflects the actual bound port (useful when `port: 0` is used to let the OS pick a free port).
+
+```js
+await server.start();
+console.log(server.port); // e.g. 3000
+```
+
+---
+
+### `server.host`
+
+**Type:** `string`
+
+The hostname or IP address the server is bound to. Updated after `start()` with the address reported by the OS, which may differ from what was passed (e.g. `"0.0.0.0"` becomes the actual bound address).
+
+```js
+await server.start();
+console.log(server.host); // e.g. "localhost" or "127.0.0.1"
+```
+
+---
+
+### `server.probotApp`
+
+**Type:** `Probot`
+
+The internal `Probot` instance created by the server during initialization. Available after `start()` (or after the first `load()` call triggers `#initialize()`). Useful if you need direct access to the `Probot` instance after the server is running.
+
+---
+
+## Full Example
+
+```js
+import { Server, Probot } from "probot";
+import app from "./app.js";
+
+async function startServer() {
+  const server = new Server({
+    Probot: Probot.defaults({
+      appId: 123,
+      privateKey: "contents of your *.pem file here",
+      secret: "webhooksecret123",
+    }),
+  });
+
+  await server.load(app);
+  await server.start();
+  console.log(`Server running on port ${server.port}`);
+}
+
+startServer();
+```
+
+---
+
+## Development with Webhook Proxy
+
+During local development you can use [smee.io](https://smee.io) to forward GitHub webhooks to your machine without a public URL.
+
+```js
+import { Server, Probot } from "probot";
+import app from "./app.js";
+
+const server = new Server({
+  Probot: Probot.defaults({
+    appId: process.env.APP_ID,
+    privateKey: process.env.PRIVATE_KEY,
+    secret: process.env.WEBHOOK_SECRET,
+  }),
+  port: 3000,
+  webhookProxy: "https://smee.io/your-unique-channel",
+});
+
+await server.load(app);
+await server.start();
+```
+
+<Tip>
+  Create a free smee.io channel at [smee.io/new](https://smee.io/new) and paste the URL as `webhookProxy`. The server will automatically open a persistent SSE connection to the channel and replay any events it receives locally.
+</Tip>
+
+---
+
+## Graceful Shutdown Example
+
+```js
+import { Server, Probot } from "probot";
+import app from "./app.js";
+
+const server = new Server({
+  Probot: Probot.defaults({
+    appId: process.env.APP_ID,
+    privateKey: process.env.PRIVATE_KEY,
+    secret: process.env.WEBHOOK_SECRET,
+  }),
+});
+
+await server.load(app);
+await server.start();
+
+// Handle termination signals
+for (const signal of ["SIGTERM", "SIGINT"]) {
+  process.once(signal, async () => {
+    console.log(`${signal} received — shutting down`);
+    await server.stop();
+    process.exit(0);
+  });
+}
+```

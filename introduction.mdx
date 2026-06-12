@@ -1,0 +1,79 @@
+---
+title: "Probot: GitHub App Framework for Node.js"
+sidebarTitle: "Introduction"
+description: "Probot is a Node.js framework for building GitHub Apps. Eliminate webhook boilerplate and focus on building features that automate GitHub workflows."
+---
+
+If you've ever thought, "wouldn't it be cool if GitHub could…" — you're in the right place. Most features can actually be added via [GitHub Apps](https://docs.github.com/en/developers/apps), which extend GitHub and can be installed directly on organizations and user accounts, granted access to specific repositories. **Probot is a framework for building [GitHub Apps](https://docs.github.com/en/developers/apps) in [Node.js](https://nodejs.org/)**, written in [TypeScript](https://www.typescriptlang.org/). It eliminates all the drudgery — receiving and validating webhooks, performing authentication handstands, handling rate limits — so you can focus on the features you actually want to build.
+
+## How GitHub Apps Work
+
+GitHub Apps are first-class actors within GitHub. When installed on a repository or organization, they receive **webhook events** — real-time HTTP POST notifications sent by GitHub whenever something interesting happens (an issue is opened, a pull request is merged, a commit is pushed, and so on). Each app is granted **granular permissions** scoped to exactly the data it needs, such as read access to issues or write access to pull request checks. Probot handles the webhook delivery, signature validation, and credential management for you, so your app code only needs to describe *what to do* when events arrive.
+
+## A Minimal Probot App
+
+Here is everything you need to build a GitHub App that comments on every newly opened issue:
+
+```js
+export default (app) => {
+  app.on("issues.opened", async (context) => {
+    const issueComment = context.issue({
+      body: "Thanks for opening this issue!",
+    });
+    return context.octokit.issues.createComment(issueComment);
+  });
+
+  app.onAny(async (context) => {
+    context.log.info({ event: context.name, action: context.payload.action });
+  });
+
+  app.onError(async (error) => {
+    app.log.error(error);
+  });
+};
+```
+
+That's it. No Express boilerplate, no JWT signing, no token refresh loops — Probot handles all of it.
+
+## Get Started
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Scaffold, configure, and run your first Probot app in under five minutes using `create-probot-app`.
+  </Card>
+  <Card title="Hello World" icon="hand-wave" href="/guides/hello-world">
+    Walk through Probot's core concepts by building a simple autoresponder app step by step.
+  </Card>
+  <Card title="Webhooks" icon="webhook" href="/guides/webhooks">
+    Learn how to listen to any GitHub webhook event and understand the event payload structure.
+  </Card>
+  <Card title="Deployment" icon="cloud" href="/guides/deployment">
+    Deploy your Probot app to production on platforms like Heroku, AWS Lambda, or any Node.js host.
+  </Card>
+</CardGroup>
+
+## What Probot Handles for You
+
+Building a GitHub App from scratch requires solving a number of infrastructure problems before you can write a single line of product logic. Probot takes care of all of them:
+
+- **Webhook validation** — Every incoming webhook request is verified against your `WEBHOOK_SECRET` using GitHub's HMAC signature. Invalid requests are rejected automatically.
+- **App authentication (JWT)** — Probot signs time-limited JSON Web Tokens using your app's private key to authenticate as the GitHub App itself.
+- **Installation token management** — For each webhook event, Probot automatically exchanges the App JWT for a short-lived installation access token scoped to the specific repository or organization.
+- **API rate limiting and retries** — Probot's built-in Octokit client respects GitHub's rate-limit headers and retries transient failures using exponential back-off, so your app stays healthy under load.
+- **Setup wizard** — On first run, Probot launches a guided browser-based wizard at `http://localhost:3000` that registers your GitHub App and populates your `.env` file automatically.
+- **Structured logging** — Every request and event is logged via [pino](https://getpino.io/), with configurable log levels (`trace`, `debug`, `info`, `warn`, `error`, `fatal`) and output formats (`pretty` for development, `json` for production).
+
+## Real-World Apps Built with Probot
+
+Thousands of teams rely on Probot-based GitHub Apps every day. Here are a few well-known examples:
+
+- **[stale](https://github.com/probot/stale)** — Automatically closes abandoned issues and pull requests after a period of inactivity.
+- **[settings](https://github.com/probot/settings)** — Syncs repository settings defined in a `.github/settings.yml` file, enabling configuration-as-code for your GitHub repos.
+- **[dco](https://github.com/probot/dco)** — Enforces the [Developer Certificate of Origin](https://developercertificate.org/) on every pull request commit.
+- **[wip](https://github.com/gr2m/wip)** — Sets a pull request's status to pending when its title contains "WIP", blocking merges until the author marks it ready.
+
+Browse the full [featured app gallery](https://probot.github.io/apps/) or [search GitHub](https://github.com/search?q=topic%3Aprobot-app&type=Repositories) for hundreds more community-built apps.
+
+## Node.js Version Requirement
+
+Probot requires Node.js `^20.18.1 || >= 22`. Run `node -v` in your terminal to check your current version. If you need to upgrade, the [official Node.js download page](https://nodejs.org/) and tools like [nvm](https://github.com/nvm-sh/nvm) or [fnm](https://github.com/Schniz/fnm) make it straightforward.

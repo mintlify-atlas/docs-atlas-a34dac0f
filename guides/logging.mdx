@@ -1,0 +1,123 @@
+---
+title: "Structured Logging in Probot with Pino"
+sidebarTitle: "Logging"
+description: "Probot uses pino for structured JSON logging. Control log levels, format output for production, and integrate with Sentry for error tracking."
+---
+
+Probot uses [pino](https://getpino.io/), a fast, minimal logging library. In development, pino's pretty-printer renders colourised, human-readable output in your terminal. In production — when the `NODE_ENV` environment variable is set — Probot switches to structured newline-delimited JSON, which is easy to ingest into centralised logging services and query by specific fields.
+
+## Available loggers
+
+Three logger instances are available depending on where your code runs:
+
+- **`app.log`** — available anywhere you have a reference to the Probot `app` object.
+- **`context.log`** — available inside event handlers; automatically includes context about the current event.
+- **`req.log`** — available inside HTTP route handlers registered with `getRouter`.
+
+```js
+export default (app, { getRouter }) => {
+  app.log.info("Yay, my app is loaded");
+
+  app.on("issues.opened", (context) => {
+    if (context.payload.issue.body.match(/bacon/)) {
+      context.log.info("This issue is about bacon");
+    } else {
+      context.log.info("Sadly, this issue is not about bacon");
+    }
+  });
+
+  const router = getRouter("/my-app");
+  router.get("/hello-world", (req, res) => {
+    req.log.info("Someone is saying hello");
+    res.send("Hello World");
+  });
+};
+```
+
+## Log levels
+
+Pino supports six log levels, ordered from lowest to highest severity:
+
+```js
+export default (app) => {
+  app.log.trace("Really low-level logging");
+  app.log.debug({ data: "here" }, "End-line specs on the rotary girder");
+  app.log.info("Same as using `app.log`");
+
+  const err = new Error("Some error");
+  app.log.warn(err, "Uh-oh, this may not be good");
+  app.log.error(err, "Yeah, it was bad");
+  app.log.fatal(err, "Goodbye, cruel world!");
+};
+```
+
+| Level   | When to use |
+|---------|-------------|
+| `trace` | Very detailed internal state, normally too noisy for everyday use |
+| `debug` | Useful diagnostic information during development |
+| `info`  | Normal operational messages (the default threshold) |
+| `warn`  | Something unexpected happened but the app is still running |
+| `error` | An error occurred that needs attention |
+| `fatal` | The app cannot continue and will exit |
+
+## Setting log level
+
+By default, messages at `info` and above are shown. To change the threshold, set the `LOG_LEVEL` environment variable before starting your app:
+
+```bash
+$ LOG_LEVEL=debug npm start
+```
+
+You can also set it in your `.env` file:
+
+```
+LOG_LEVEL=debug
+```
+
+Valid values are `trace`, `debug`, `info`, `warn`, `error`, and `fatal`.
+
+## Log formats
+
+### Development (pretty-print)
+
+When `NODE_ENV` is not set, Probot uses [`pino-pretty`](https://github.com/pinojs/pino-pretty) to render colourised, human-readable log lines in your terminal — ideal for local development.
+
+### Production (structured JSON)
+
+When `NODE_ENV` is set to any value (e.g. `production`), Probot emits [newline-delimited JSON](http://ndjson.org/). Each log entry is a single JSON object on its own line, making it straightforward to drain into a log aggregation service.
+
+For example, given this app handler:
+
+```js
+export default (app) => {
+  app.on("issue_comment.created", (context) => {
+    context.log.info("Comment created");
+  });
+};
+```
+
+You will see output like this in production:
+
+```json
+{"name":"Probot","hostname":"Brandons-MacBook-Pro-3.local","pid":96993,"event":{"id":"afdcb370-c57d-11e7-9b26-0f31120e45b8","event":"issue_comment","action":"created","repository":"robotland/test","installation":13055},"level":30,"msg":"Comment created","time":"2017-11-09T18:42:07.312Z","v":0}
+```
+
+The JSON output can be piped to any of [pino's transport tools](https://getpino.io/#/docs/transports) for further processing, filtering, or routing to a logging service.
+
+## Using Sentry
+
+Probot ships with [`@probot/pino`](https://github.com/probot/pino/), a pino transport that forwards errors to [Sentry](https://sentry.io/). To enable it, set the `SENTRY_DSN` environment variable to your project's DSN:
+
+```
+SENTRY_DSN=https://your-sentry-dsn@sentry.io/123456
+```
+
+No code changes are required — Probot detects the variable at startup and configures the transport automatically.
+
+## Custom pino transports
+
+Because Probot's logger is a standard pino instance, you can use any transport from the pino ecosystem. See [pino's transports documentation](https://getpino.io/#/docs/transports) for a full list of community-maintained transports for services such as Datadog, Elasticsearch, Logtail, and more.
+
+<Tip>
+  In tests, pass a custom pino instance to `new Probot()` to capture log output in memory and make assertions against it. See the [Testing guide](/guides/testing#testing-log-output) for a complete example using `Stream.Writable`.
+</Tip>

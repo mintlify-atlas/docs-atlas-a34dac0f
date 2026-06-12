@@ -1,0 +1,332 @@
+---
+title: "Deploy Your Probot App to Production"
+sidebarTitle: "Deployment"
+description: "Deploy Probot apps to Heroku, Render, AWS Lambda, Azure Functions, Google Cloud Functions, GitHub Actions, Vercel, and Netlify."
+---
+
+Probot apps can run as a traditional long-lived Node.js server or as serverless functions — the same app code works in both models. Most major cloud providers have an official adapter or a documented example to get you started quickly.
+
+<Note>
+  Many apps in the [@probot GitHub organization](https://github.com/search?q=topic%3Aprobot-app+org%3Aprobot&type=Repositories) have an official hosted instance you can install directly on your open source repositories. Check whether a hosted version already exists before setting up your own deployment.
+</Note>
+
+## Register the GitHub App
+
+Every deployment needs a GitHub App registration tied to it.
+
+<Steps>
+  <Step title="Create a new GitHub App">
+    Go to [github.com/settings/apps/new](https://github.com/settings/apps/new) and fill in:
+    - **Homepage URL**: the URL to your app's GitHub repository.
+    - **Webhook URL**: use `https://example.com/` for now — you will update it after deployment.
+    - **Webhook Secret**: generate a strong random secret (e.g. `openssl rand -base64 32`) and save it.
+  </Step>
+  <Step title="Download the private key">
+    After creating the app, scroll to the bottom of the app settings page and click **Generate a private key**. Save the downloaded `.pem` file.
+  </Step>
+  <Step title="Install the app">
+    Click the green **Install** button on the top-left of the app page and choose the repositories you want the app to have access to.
+  </Step>
+</Steps>
+
+Every deployment needs these three environment variables:
+
+| Variable | Description |
+|----------|-------------|
+| `APP_ID` | The numeric app ID from the app settings page |
+| `WEBHOOK_SECRET` | The webhook secret you generated during registration |
+| `PRIVATE_KEY` | The full contents of the downloaded `.pem` file |
+
+You can use `PRIVATE_KEY_PATH` instead of `PRIVATE_KEY` to point to a file path. When both are set, `PRIVATE_KEY` takes precedence.
+
+---
+
+## Deploy as a Node.js server
+
+Probot can run your app as a standard Node.js process using the `probot` binary:
+
+```bash
+probot run ./app.js
+```
+
+### Heroku
+
+Probot runs like [any other Node app](https://devcenter.heroku.com/articles/deploying-nodejs) on Heroku.
+
+<Steps>
+  <Step title="Install the Heroku CLI">
+    Download and install the [Heroku CLI](https://devcenter.heroku.com/articles/heroku-cli) if you have not already.
+  </Step>
+  <Step title="Clone your app">
+    ```bash
+    git clone https://github.com/probot/stale
+    cd stale
+    ```
+  </Step>
+  <Step title="Create the Heroku app">
+    ```bash
+    $ heroku create
+    Creating arcane-lowlands-8408... done, stack is cedar
+    http://arcane-lowlands-8408.herokuapp.com/ | git@heroku.com:arcane-lowlands-8408.git
+    Git remote heroku added
+    ```
+  </Step>
+  <Step title="Update the Webhook URL">
+    Go back to your [app settings page](https://github.com/settings/apps) and set the **Webhook URL** to your Heroku app's URL followed by `/api/github/webhooks`, for example:
+
+    ```
+    http://arcane-lowlands-8408.herokuapp.com/api/github/webhooks
+    ```
+  </Step>
+  <Step title="Set environment variables">
+    ```bash
+    $ heroku config:set APP_ID=aaa \
+        WEBHOOK_SECRET=bbb \
+        PRIVATE_KEY="$(cat ~/Downloads/*.private-key.pem)"
+    ```
+  </Step>
+  <Step title="Deploy">
+    ```bash
+    $ git push heroku main
+    ...
+    -----> Node.js app detected
+    ...
+    -----> Launching... done
+          http://arcane-lowlands-8408.herokuapp.com deployed to Heroku
+    ```
+  </Step>
+  <Step title="Verify">
+    Tail your app logs to confirm webhook events are arriving:
+
+    ```bash
+    $ heroku config:set LOG_LEVEL=trace
+    $ heroku logs --tail
+    ```
+  </Step>
+</Steps>
+
+### Render
+
+Probot runs like any other Node app on [Render](https://render.com/).
+
+<Steps>
+  <Step title="Sign up and open the dashboard">
+    Register at [dashboard.render.com/register](https://dashboard.render.com/register) and open your dashboard.
+  </Step>
+  <Step title="Create a new Web Service">
+    Click **New Web Service** and connect your GitHub repository.
+  </Step>
+  <Step title="Set build and start commands">
+    ```
+    Build Command: npm install
+    Start Command: npm start
+    ```
+  </Step>
+  <Step title="Choose an instance type">
+    Select **Free** or whichever tier suits your needs.
+  </Step>
+  <Step title="Set environment variables">
+    ```
+    APP_ID=aaa
+    WEBHOOK_SECRET=bbb
+    PRIVATE_KEY=<paste your private key here>
+    PORT=3000
+    ```
+
+    Be sure to add `PORT=3000` — Render's default port is 10000, but Probot listens on port 3000.
+  </Step>
+  <Step title="Deploy">
+    Click **Deploy Web Service**. Render will build and start your service automatically.
+  </Step>
+  <Step title="Update the Webhook URL">
+    Go back to your [app settings page](https://github.com/settings/apps) and set the **Webhook URL** to your Render deployment URL, for example:
+
+    ```
+    https://your-app.onrender.com/api/github/webhooks
+    ```
+
+    Check the **Logs** tab in the Render dashboard to confirm events are being received.
+  </Step>
+</Steps>
+
+---
+
+## Deploy as a serverless function
+
+In serverless environments the cloud platform handles incoming HTTP requests for you. Many platforms accept a Node.js middleware function directly via [`createNodeMiddleware`](/api/create-node-middleware). For platforms that need a different interface, Probot provides official adapters.
+
+### AWS Lambda
+
+Use the [`@probot/adapter-aws-lambda-serverless`](https://github.com/probot/adapter-aws-lambda-serverless#readme) adapter with the Serverless framework:
+
+```js
+// handler.js
+import {
+  createLambdaFunction,
+  createProbot,
+} from "@probot/adapter-aws-lambda-serverless";
+import appFn from "./app.js";
+
+export const webhooks = createLambdaFunction(appFn, {
+  probot: createProbot(),
+});
+```
+
+**Examples**
+
+- Hello World on AWS Lambda: [probot/example-aws-lambda-serverless](https://github.com/probot/example-aws-lambda-serverless/#readme)
+- Issue labeler bot: [riyadhalnur/issuelabeler](https://github.com/riyadhalnur/issuelabeler#issuelabeler)
+- Auto-Me-Bot (without the Serverless framework): [TomerFi/auto-me-bot](https://github.com/TomerFi/auto-me-bot)
+
+### Azure Functions
+
+Use the [`@probot/adapter-azure-functions`](https://github.com/probot/adapter-azure-functions#readme) adapter:
+
+```js
+// ProbotFunction/index.js
+import {
+  createProbot,
+  createAzureFunction,
+} from "@probot/adapter-azure-functions";
+import app from "../app.js";
+
+export default createAzureFunction(app, { probot: createProbot() });
+```
+
+**Examples**
+
+- Hello World on Azure Functions: [probot/example-azure-function](https://github.com/probot/example-azure-function/#readme)
+
+### Google Cloud Functions
+
+Use `createNodeMiddleware` directly with `webhooksPath` set to `"/"`:
+
+```js
+// function.js
+import { createNodeMiddleware, createProbot } from "probot";
+import app from "./app.js";
+
+const middleware = await createNodeMiddleware(app, {
+  probot: createProbot(),
+  webhooksPath: "/",
+});
+
+exports.probotApp = (req, res) => {
+  middleware(req, res, () => {
+    res.writeHead(404);
+    res.end();
+  });
+};
+```
+
+**Examples**
+
+- Hello World on Google Cloud Functions: [probot/example-google-cloud-function](https://github.com/probot/example-google-cloud-function#readme)
+
+### GitHub Actions
+
+Use the [`@probot/adapter-github-actions`](https://github.com/probot/adapter-github-actions#readme) adapter. The adapter reads the event payload from the Actions runtime, so no HTTP server is needed:
+
+```js
+import { run } from "@probot/adapter-github-actions";
+import app from "./app.js";
+
+run(app);
+```
+
+**Examples**
+
+- Hello World as a GitHub Action: [probot/example-github-action](https://github.com/probot/example-github-action/#readme)
+
+### Vercel
+
+Use `createNodeMiddleware` and export the middleware as the default Vercel handler:
+
+```js
+// api/github/webhooks/index.js
+import { createNodeMiddleware, createProbot } from "probot";
+import app from "../../../app.js";
+
+export default await createNodeMiddleware(app, {
+  probot: createProbot(),
+  webhooksPath: "/api/github/webhooks",
+});
+```
+
+<Warning>
+  Set the `NODEJS_HELPERS` environment variable to `0` in your Vercel project settings. Without this, Vercel's runtime parses the response body before Probot can, which breaks webhook signature verification. See [Vercel: Disabling Helpers](https://vercel.com/docs/functions/runtimes/node-js#disabling-helpers-for-node.js) for details.
+</Warning>
+
+**Examples**
+
+- [probot/example-vercel](https://github.com/probot/example-vercel#readme)
+- [wip/app](https://github.com/wip/app#readme)
+- [all-contributors/app](https://github.com/all-contributors/app#readme)
+- [probot-nextjs-starter](https://github.com/maximousblk/probot-nextjs-starter#readme)
+
+### Netlify Functions
+
+Netlify Functions run on AWS Lambda under the hood, so you can use the same `@probot/adapter-aws-lambda-serverless` adapter:
+
+```js
+// functions/index.js
+import {
+  createLambdaFunction,
+  createProbot,
+} from "@probot/adapter-aws-lambda-serverless";
+import appFn from "../src/app";
+
+export const handler = createLambdaFunction(appFn, {
+  probot: createProbot(),
+});
+```
+
+---
+
+## Combining multiple apps
+
+You can deploy several Probot apps together in a single process.
+
+**Using `package.json`** (Node.js server only):
+
+```json
+{
+  "name": "my-probot-app",
+  "private": true,
+  "dependencies": {
+    "probot-autoresponder": "probot/autoresponder",
+    "probot-settings": "probot/settings"
+  },
+  "scripts": {
+    "start": "probot run"
+  },
+  "probot": {
+    "apps": ["probot-autoresponder", "probot-settings"]
+  }
+}
+```
+
+**Programmatically** (works in serverless deployments too):
+
+```js
+// app.js
+import autoresponder from "probot-autoresponder";
+import settings from "probot-settings";
+
+export default async (app, options) => {
+  await autoresponder(app, options);
+  await settings(app, options);
+};
+```
+
+---
+
+## Error tracking
+
+Probot logs all messages through [pino](https://getpino.io/). The [`@probot/pino`](https://github.com/probot/pino/#readme) transport can forward errors to [Sentry](https://sentry.io/) with zero code changes — just set the `SENTRY_DSN` environment variable:
+
+```
+SENTRY_DSN=https://your-sentry-dsn@sentry.io/123456
+```
+
+For other logging destinations — Datadog, Elasticsearch, Logtail, and more — see the full list of [pino transports](https://getpino.io/#/docs/transports).

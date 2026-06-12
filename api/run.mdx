@@ -1,0 +1,127 @@
+---
+title: "run() — Start a Probot App Server"
+sidebarTitle: "run()"
+description: "The run() function bootstraps a Probot app by reading config from environment variables and starting a Server — the recommended way to run a Probot app in production."
+---
+
+`run()` is the simplest way to start a Probot app. It reads configuration from environment variables or CLI arguments, creates a `Probot` instance and a `Server`, loads your application function, and starts listening for webhook events. It is the function invoked internally by the `probot run` CLI command and is the recommended entry point for production deployments.
+
+## Import
+
+```js
+import { run } from "probot";
+```
+
+## Signature
+
+```ts
+async function run(
+  appFnOrArgv: ApplicationFunction | string[],
+  additionalOptions?: {
+    env?: NodeJS.ProcessEnv;
+    Octokit?: typeof ProbotOctokit;
+    log?: Logger;
+  }
+): Promise<Server>
+```
+
+## Parameters
+
+<ParamField path="appFnOrArgv" type="ApplicationFunction | string[]" required>
+  Either your Probot application function `(app, options) => void | Promise<void>`, or `process.argv` (an array of strings) for CLI-style invocation. When an array is passed, `run()` resolves the app module path from the CLI arguments (e.g. `process.argv.slice(2)`) — this is how `probot run ./index.js` works internally.
+</ParamField>
+
+<ParamField path="additionalOptions.env" type="NodeJS.ProcessEnv">
+  A custom environment variable map used to read Probot configuration. Defaults to `process.env`. Override this to test `run()` in isolation without mutating the real process environment.
+</ParamField>
+
+<ParamField path="additionalOptions.Octokit" type="typeof ProbotOctokit">
+  A custom Octokit constructor to use instead of the default `ProbotOctokit`. Useful for injecting additional plugins or pre-configured subclasses into every authenticated client created by the app.
+</ParamField>
+
+<ParamField path="additionalOptions.log" type="Logger">
+  A custom [pino](https://getpino.io/) logger instance. When omitted, `run()` creates a logger automatically from `LOG_LEVEL`, `LOG_FORMAT`, and related environment variables.
+</ParamField>
+
+## Returns
+
+<ResponseField name="Promise<Server>" type="Promise<Server>">
+  Resolves with the running `Server` instance once the HTTP server is listening. The `Server` exposes `.start()` and `.stop()` lifecycle methods as well as the underlying `http.Server` at `.expressApp`.
+</ResponseField>
+
+## Usage examples
+
+<Tabs>
+  <Tab title="Basic">
+    Pass your app function directly. `run()` reads all configuration from environment variables and starts the server.
+
+    ```js
+    import { run } from "probot";
+    import app from "./index.js";
+
+    run(app);
+    ```
+  </Tab>
+
+  <Tab title="With custom Octokit">
+    Extend `ProbotOctokit` with your own plugin before passing it to `run()`. Every authenticated Octokit instance created by Probot will include your plugin.
+
+    ```js
+    import { run, ProbotOctokit } from "probot";
+    import app from "./index.js";
+
+    function myPlugin(octokit) {
+      // add custom behaviour
+    }
+
+    run(app, {
+      Octokit: ProbotOctokit.plugin(myPlugin),
+    });
+    ```
+  </Tab>
+
+  <Tab title="CLI-style">
+    Pass `process.argv` instead of an app function. `run()` resolves the module path from the CLI arguments — this is exactly how `probot run ./index.js` is implemented internally.
+
+    ```js
+    import { run } from "probot";
+
+    run(process.argv.slice(2));
+    ```
+  </Tab>
+
+  <Tab title="Await the server">
+    `run()` returns a `Promise<Server>`. Await it if you need a reference to the running server, for example to stop it gracefully in tests.
+
+    ```js
+    import { run } from "probot";
+    import app from "./index.js";
+
+    const server = await run(app);
+
+    // later...
+    await server.stop();
+    ```
+  </Tab>
+</Tabs>
+
+## Environment variables
+
+`run()` reads the following environment variables to configure the Probot instance and HTTP server. All are optional during development — if `APP_ID` or `PRIVATE_KEY` are absent and the process is not in production mode, Probot enters a guided setup flow.
+
+| Variable | Description | Default |
+|---|---|---|
+| `APP_ID` | GitHub App ID | — |
+| `PRIVATE_KEY` | PEM-encoded private key (newlines as `\n`) | — |
+| `PRIVATE_KEY_PATH` | Path to a `.pem` private key file | — |
+| `WEBHOOK_SECRET` | Webhook secret used to validate payloads | — |
+| `PORT` | HTTP port to listen on | `3000` |
+| `HOST` | Hostname / interface to bind to | `localhost` |
+| `LOG_LEVEL` | Pino log level (`trace`, `debug`, `info`, `warn`, `error`, `fatal`) | `warn` |
+| `LOG_FORMAT` | Log output format (`json` or `pretty`) | — |
+| `WEBHOOK_PATH` | URL path for the webhook endpoint | `/api/github/webhooks` |
+| `WEBHOOK_PROXY_URL` | [Smee.io](https://smee.io) proxy URL for local development | — |
+
+<Note>
+  In production (`NODE_ENV=production`), `run()` throws an error if `APP_ID` or `PRIVATE_KEY` are missing. In development, it falls back to the interactive setup wizard.
+</Note>

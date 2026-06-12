@@ -1,0 +1,81 @@
+---
+title: "Extend Your Probot App with Community Plugins"
+sidebarTitle: "Extensions"
+description: "Use community-built Probot extensions like probot-commands, probot-metadata, and probot-attachments to add common GitHub App behaviors."
+---
+
+Probot doesn't define a formal plugin or extension API, but the community has extracted a set of reusable utilities from real-world GitHub Apps. These packages handle patterns that come up repeatedly — slash commands in comments, storing metadata on issues, and appending structured content to user comments — so you don't have to reinvent them in every app you build.
+
+## probot-commands
+
+[`probot-commands`](https://github.combot/commands) adds slash-command support to your app. A slash command is a line beginning with `/` in an issue or pull request comment, letting users trigger specific app behaviors directly from a comment box.
+
+For example, a user could type `/label in-progress` to ask your app to apply the `in-progress` label to the current issue.
+
+```js
+import commands from "probot-commands";
+
+export default (app) => {
+  // Type `/label foo, bar` in a comment box for an Issue or Pull Request
+  commands(app, "label", (context, command) => {
+    const labels = command.arguments.split(/, */);
+    return context.octokit.issues.addLabels(context.issue({ labels }));
+  });
+};
+```
+
+The `commands` function takes the Probot `app` instance, the command name (without the leading `/`), and a callback that receives the event `context` and a `command` object. `command.arguments` contains everything the user typed after the command name.
+
+## probot-metadata
+
+[`probot-metadata`](https://github.com/probot/metadata) lets your app store and retrieve arbitrary key/value data on GitHub issues and pull requests. The data is hidden inside HTML comments in the issue body, making it invisible in the GitHub UI while remaining accessible to your app.
+
+The example below tracks how many times comments in an issue thread have been edited, then reports the total when the issue is closed:
+
+```js
+import metadata from "probot-metadata";
+
+export default (app) => {
+  app.on(["issues.edited", "issue_comment.edited"], async (context) => {
+    const kv = await metadata(context);
+    await kv.set("edits", (await kv.get("edits")) || 1);
+  });
+
+  app.on("issues.closed", async (context) => {
+    const edits = await metadata(context).get("edits");
+    context.octokit.issues.createComment(
+      context.issue({
+        body: `There were ${edits} edits to issues in this thread.`,
+      }),
+    );
+  });
+};
+```
+
+`metadata(context)` returns a simple key/value store scoped to the current issue or pull request. `kv.set(key, value)` writes a value and `kv.get(key)` retrieves it. Both are async and safe to use concurrently.
+
+## probot-attachments
+
+[`probot-attachments`](https://github.com/probot/attachments) provides a structured way to append rich content to existing GitHub comments. It should be used whenever your app needs to add content to a comment that was originally written by a user — editing user comments directly is considered bad practice, and this extension handles the bookkeeping correctly.
+
+```js
+import attachments from "probot-attachments";
+
+export default (app) => {
+  app.on("issue_comment.created", (context) => {
+    return attachments(context).add({
+      title: "Hello World",
+      title_link: "https://example.com/hello",
+    });
+  });
+};
+```
+
+`attachments(context).add(attachment)` appends the given attachment object to the comment that triggered the event. See [`probot/unfurl`](https://github.com/probot/unfurl) for a real-world example of this extension in action.
+
+<Note>
+  The extensions above are maintained under the
+  [probot GitHub organization](https://github.com/probot). Browse the org for
+  additional community-maintained packages that cover topics like scheduled
+  tasks, configuration helpers, and testing utilities.
+</Note>

@@ -1,0 +1,359 @@
+---
+title: "Develop a Probot App Locally"
+sidebarTitle: "Development"
+description: "Set up a local Probot development environment, configure your GitHub App, and run your app with live webhook delivery via smee.io."
+---
+
+Local development with Probot is designed to be fast and low-friction. Probot's built-in setup wizard registers your GitHub App and populates your `.env` file automatically, while [smee.io](https://smee.io) proxies live GitHub webhook events to your local machine so you can iterate without deploying anything.
+
+## Generating a New App
+
+[create-probot-app](https://github.com/probot/create-probot-app) is the recommended way to start a new project. It scaffolds all required files, installs dependencies, and gives you a working app in seconds:
+
+```bash
+npx create-probot-app my-first-app
+```
+
+The generator walks you through a series of prompts:
+
+```
+Let's create a Probot app!
+? App name: my-first-app
+? Description of app: A 'Hello World' GitHub App built with Probot.
+? Author's full name: Katie Horne
+? Author's email address: katie@auth0.com
+? GitHub user or org name: khorne3
+? Repository name: my-first-app
+? Which template would you like to use? (Use arrow keys)
+❯ basic-js
+  basic-ts (use this one for TypeScript support)
+  checks-js
+  git-data-js
+  deploy-js
+
+Finished scaffolding files!
+
+Installing dependencies. This may take a few minutes...
+
+Successfully created my-first-app.
+
+Begin using your app with:
+  cd my-first-app
+  npm start
+
+View your app's README for more usage instructions.
+
+Visit the Probot docs:
+  https://probot.github.io/docs/
+
+Get help from the community:
+  https://probot.github.io/community/
+
+Enjoy building your Probot app!
+```
+
+The most important generated files are `index.js` (your app logic) and `package.json` (npm module definition).
+
+## Running the App Locally
+
+Start the development server with:
+
+```bash
+npm start
+```
+
+<Note>
+  If you're using the TypeScript template (`basic-ts`), run `npm run build` before `npm start` to compile your TypeScript source files first.
+</Note>
+
+When `APP_ID` and `PRIVATE_KEY` are not yet configured, Probot enters setup mode and prints:
+
+```
+INFO     (probot):
+INFO     (probot): Welcome to Probot!
+INFO     (probot): Probot is in setup mode, webhooks cannot be received and
+INFO     (probot): custom routes will not work until APP_ID and PRIVATE_KEY
+INFO     (probot): are configured in .env.
+INFO     (probot): Please follow the instructions at http://localhost:3000 to configure .env.
+INFO     (probot): Once you are done, restart the server.
+INFO     (probot):
+INFO     (server): Running Probot v11.0.5 (Node.js: v15.5.1)
+INFO     (server): Listening on http://localhost:3000
+```
+
+## Configuring a GitHub App (Automatic)
+
+The easiest way to set up your GitHub App is via Probot's built-in setup wizard, which uses [GitHub App Manifests](https://docs.github.com/en/developers/apps/creating-a-github-app-from-a-manifest/) to generate all required settings automatically.
+
+1. Run the app locally with `npm start`.
+2. Open [http://localhost:3000](http://localhost:3000) in your browser.
+3. Click the **Register a GitHub App** button.
+4. Choose an app name. If you see "Name is already in use" and no such app exists, a GitHub organization with that name already exists — try a different name.
+5. GitHub redirects you back to your local server. At the same time, your `.env` file is automatically populated with the `APP_ID`, `PRIVATE_KEY`, and `WEBHOOK_SECRET` values.
+6. Stop the server (<kbd>Ctrl</kbd>+<kbd>C</kbd>) and restart it with `npm start` to load the new credentials.
+7. Install the app on a test repository when prompted.
+8. Open or comment on an issue in the test repository to trigger your first webhook.
+
+## Manually Configuring a GitHub App
+
+<Note>
+  If you used the automatic wizard above, skip this section — your app is already configured. To edit settings later, visit `https://github.com/settings/apps/[your-app-name]`.
+</Note>
+
+If you prefer to set things up by hand, you'll need to configure `APP_ID`, `PRIVATE_KEY`, `WEBHOOK_SECRET`, and `WEBHOOK_PROXY_URL` in your `.env` file.
+
+<Steps>
+
+  <Step title="Copy the example env file">
+    Copy `.env.example` to `.env` in the root of your project:
+
+    ```bash
+    cp .env.example .env
+    ```
+  </Step>
+
+  <Step title="Set up a webhook proxy">
+    Go to [smee.io](https://smee.io) and click **Start a new channel**. Copy the URL you're redirected to and set it as `WEBHOOK_PROXY_URL` in your `.env`:
+
+    ```bash
+    WEBHOOK_PROXY_URL=https://smee.io/AbCd1234EfGh5678
+    ```
+  </Step>
+
+  <Step title="Create a new GitHub App">
+    Go to [github.com/settings/apps/new](https://github.com/settings/apps/new) and fill in:
+
+    - **Webhook URL**: the same `WEBHOOK_PROXY_URL` from the previous step.
+    - **Webhook Secret**: `development`, or whatever value you set in your `.env`. GitHub marks this as optional, but Probot apps **require** it for security.
+    - **Permissions & Events**: select the events your app needs. For development, enabling all events is convenient.
+
+    Click **Create GitHub App**.
+  </Step>
+
+  <Step title="Set APP_ID">
+    The App ID appears at the top of your app's settings page on GitHub. Add it to `.env`:
+
+    ```bash
+    APP_ID=123456
+    ```
+  </Step>
+
+  <Step title="Download and add the private key">
+    On the app settings page, scroll to **Private keys** and click **Generate a private key**. Move the downloaded `.pem` file to the root of your project directory. Probot will find it automatically regardless of the filename.
+  </Step>
+
+</Steps>
+
+For a full list of supported environment variables, see the [configuration reference](/guides/configuration).
+
+## Installing on a Repository
+
+Create a test repository and navigate to your app's public page at `https://github.com/apps/your-app-name`. Click **Install** and select the repository. From this point on, any matching GitHub events in that repository will be forwarded to your local server via the smee.io proxy.
+
+## Debugging
+
+**Dependencies out of date?** Always run `npm install` and restart the server after `package.json` changes:
+
+```bash
+npm install
+npm start
+```
+
+**Need verbose output?** Set `LOG_LEVEL=trace` to see every webhook event, API request, and token exchange:
+
+```bash
+LOG_LEVEL=trace npm start
+```
+
+Available log levels in ascending verbosity order: `fatal`, `error`, `warn`, `info`, `debug`, `trace`. The default is `info`.
+
+## Run Probot Programmatically
+
+Sometimes `probot run ./index.js` doesn't give you enough control — for example, if you need custom V8 flags, a different module system, or to integrate Probot into a larger application. The following patterns cover all supported approaches.
+
+<Tabs>
+
+  <Tab title="Using run()">
+    The simplest programmatic entry point mirrors what `npm start` does under the hood. Import `run` and pass your app function:
+
+    ```js
+    // main.js
+    import { run } from "probot";
+    import app from "./index.js";
+
+    // Pass a Probot app function — configuration is read from .env
+    run(app);
+    ```
+
+    You can also override the default `Octokit` constructor and logger while still reading all other options from `.env`:
+
+    ```js
+    // main.js
+    import { run } from "probot";
+    import app from "./index.js";
+
+    run(app, {
+      Octokit: ProbotOctokit.plugin(myPlugin),
+      log: pino(),
+    });
+    ```
+
+    Now run `node main.js` (or via `ts-node`, `tsx`, etc.) however your setup requires.
+  </Tab>
+
+  <Tab title="Using Server">
+    The `run` function internally creates a `Server` instance. If you need direct access to the server (for example to add custom routes before starting), use `Server` directly:
+
+    ```js
+    import { Server, Probot } from "probot";
+    import app from "./index.js";
+
+    async function startServer() {
+      const server = new Server({
+        Probot: Probot.defaults({
+          appId: 123,
+          privateKey: "content of your *.pem file here",
+          secret: "webhooksecret123",
+        }),
+      });
+
+      // Load your app function into the server
+      await server.load(app);
+
+      server.start();
+    }
+
+    startServer();
+    ```
+
+    The `server` instance exposes the underlying `Probot` instance at `server.probotApp`.
+  </Tab>
+
+  <Tab title="Using createNodeMiddleware">
+    If you have your own HTTP server or deploy to a serverless environment that accepts Express-style middleware, use `createNodeMiddleware`:
+
+    ```js
+    import { createNodeMiddleware, Probot } from "probot";
+    import app from "./index.js";
+
+    const probot = new Probot({
+      appId: 123,
+      privateKey: "content of your *.pem file here",
+      secret: "webhooksecret123",
+    });
+
+    const middleware = await createNodeMiddleware(app, { probot });
+
+    // Use as a raw Node.js http handler (e.g. for serverless functions)
+    export default (req, res) => {
+      middleware(req, res, () => {
+        res.writeHead(404);
+        res.end();
+      });
+    };
+    ```
+
+    To read configuration from `.env` (the same way `run` does), use `createProbot` instead of constructing `Probot` manually:
+
+    ```js
+    import { createNodeMiddleware, createProbot } from "probot";
+    import app from "./index.js";
+
+    export default await createNodeMiddleware(app, { probot: createProbot() });
+    ```
+
+    The default webhook endpoint is `/api/github/webhooks`. Customise it with the `webhooksPath` option:
+
+    ```js
+    export default await createNodeMiddleware(app, {
+      probot: createProbot(),
+      webhooksPath: "/path/to/webhook/endpoint",
+    });
+    ```
+  </Tab>
+
+  <Tab title="Using Probot directly">
+    If you don't need HTTP handling at all — for example when writing tests or processing events from a queue — use the `Probot` class directly:
+
+    ```js
+    import { Probot } from "probot";
+    import app from "./index.js";
+
+    async function example() {
+      const probot = new Probot({
+        appId: 123,
+        privateKey: "content of your *.pem file here",
+        secret: "webhooksecret123",
+      });
+
+      await probot.load(app);
+
+      // Simulate receiving a webhook event
+      // See https://github.com/octokit/webhooks.js/#webhooksreceive
+      probot.receive({
+        id: "123",
+        name: "issues",
+        payload: { action: "opened" /* ... */ },
+      });
+    }
+    ```
+
+    This approach is ideal for [writing tests](/guides/testing) — it lets you pass a custom logger, disable throttling, and control retries precisely.
+  </Tab>
+
+  <Tab title="Using ProbotOctokit">
+    Sometimes you need a standalone Octokit instance — for example when implementing the [OAuth user authorization flow](https://docs.github.com/en/developers/apps/identifying-and-authorizing-users-for-github-apps). Import `ProbotOctokit` directly:
+
+    ```js
+    import { ProbotOctokit } from "probot";
+
+    function myProbotApp(app) {
+      const octokit = new ProbotOctokit({
+        // Any options you'd pass to Octokit
+        auth: {
+          token: "yourToken",
+        },
+        // Attach a logger for consistent output
+        log: app.log.child({ name: "my-octokit" }),
+      });
+    }
+    ```
+
+    `ProbotOctokit` is Probot's internally configured Octokit class. It includes the throttling, retry, and pagination plugins already applied.
+  </Tab>
+
+</Tabs>
+
+## TypeScript Support
+
+Probot has built-in TypeScript support requiring minimal configuration. We strongly recommend enabling `strictNullChecks` in your `tsconfig.json`. Without it, TypeScript may incorrectly infer some webhook payload fields as `never` — for example:
+
+```ts
+app.on("issues.opened", async (context) => {
+  // TS Error without strictNullChecks:
+  // Property 'id' does not exist on type 'never'
+  const id = context.payload.issue.id;
+});
+```
+
+This happens because the webhook types from `@octokit/webhooks-types` rely on strict null checking for proper type narrowing. Fix it by adding to your `tsconfig.json`:
+
+```json
+{
+  "compilerOptions": {
+    "strictNullChecks": true
+  }
+}
+```
+
+Or enable full strict mode (recommended):
+
+```json
+{
+  "compilerOptions": {
+    "strict": true
+  }
+}
+```
+
+See [issue #1581](https://github.com/probot/probot/issues/1581) for more background on why this is required.

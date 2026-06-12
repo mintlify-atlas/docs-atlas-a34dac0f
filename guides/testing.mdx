@@ -1,0 +1,190 @@
+---
+title: "Test Your Probot App with Jest and Nock"
+sidebarTitle: "Testing"
+description: "Write unit and integration tests for Probot apps using Jest and nock to mock GitHub API calls without real webhook events or network requests."
+---
+
+Writing tests for your Probot app is straightforward: create a `Probot` instance with a test token, use `nock` to mock GitHub API responses, and call `probot.receive()` to simulate webhook events — no real network traffic or GitHub events required. We highly recommend the [test-driven development](http://agiledata.org/essays/tdd.html) style when building Probot apps, so you can avoid repeatedly creating real GitHub events just to verify your code works.
+
+## Setup
+
+Install the testing dependencies alongside your app:
+
+```bash
+npm install --save-dev jest nock
+```
+
+When constructing a `Probot` instance for tests, pass a `ProbotOctokit.defaults()` configuration to disable HTTP throttling and automatic retries — both of which can make tests slow and unpredictable:
+
+```js
+import { Probot, ProbotOctokit } from "probot";
+
+const probot = new Probot({
+  githubToken: "test",
+  Octokit: ProbotOctokit.defaults((instanceOptions) => {
+    return {
+      ...instanceOptions,
+      retry: { enabled: false },
+      throttle: { enabled: false },
+    };
+  }),
+});
+```
+
+<Note>
+  Call `nock.disableNetConnect()` in your `beforeEach` block. This is critical — it causes any unmocked HTTP request to throw an error, ensuring your tests never accidentally hit the real GitHub API.
+</Note>
+
+## Basic test structure
+
+Here is a complete Jest test that loads a Probot app, mocks the GitHub API with nock, and delivers a webhook payload:
+
+```js
+import nock from "nock";
+// Requiring our app implementation
+import myProbotApp from "../index.js";
+import { Probot, ProbotOctokit } from "probot";
+// Requiring our fixtures
+import payload from "./fixtures/issues.opened.json" with { type: "json" };
+
+const issueCreatedBody = { body: "Thanks for opening this issue!" };
+
+describe("My Probot app", () => {
+  let probot;
+
+  beforeEach(() => {
+    nock.disableNetConnect();
+    probot = new Probot({
+      githubToken: "test",
+      // Disable throttling & retrying requests for easier testing
+      Octokit: ProbotOctokit.defaults((instanceOptions) => {
+        return {
+          ...instanceOptions,
+          retry: { enabled: false },
+          throttle: { enabled: false },
+        };
+      }),
+    });
+    myProbotApp(probot);
+  });
+
+  test("creates a passing check", async () => {
+    // Test that we correctly return a test token
+    nock("https://api.github.com")
+      .post("/app/installations/2/access_tokens")
+      .reply(200, { token: "test" });
+
+    // Test that a comment is posted
+    nock("https://api.github.com")
+      .post("/repos/hiimbex/testing-things/issues/1/comments", (body) => {
+        expect(body).toMatchObject(issueCreatedBody);
+        return true;
+      })
+      .reply(200);
+
+    // Receive a webhook event
+    await probot.receive({ name: "issues", payload });
+  });
+
+  afterEach(() => {
+    nock.cleanAll();
+    nock.enableNetConnect();
+  });
+});
+```
+
+The key call is `probot.receive({ name: "issues", payload })` — this delivers the event to your app exactly as GitHub would, letting you assert on any resulting API calls intercepted by nock.
+
+## Creating fixture payloads
+
+Fixture files are real webhook payloads saved as JSON. To get one:
+
+<Steps>
+  <Step title="Open your GitHub App settings">
+    Go to [github.com/settings/apps](https://github.com/settings/apps) and select your app.
+  </Step>
+  <Step title="Navigate to Recent Deliveries">
+    Click the **Advanced** tab, then expand any entry under **Recent Deliveries**.
+  </Step>
+  <Step title="Copy the payload">
+    Switch to the **Payload** tab inside the delivery detail and copy the full JSON body.
+  </Step>
+  <Step title="Save it as a fixture">
+    Paste it into a file like `test/fixtures/issues.opened.json` and import it in your test using `with { type: "json" }` (see the example above).
+  </Step>
+</Steps>
+
+You can also redeliver recent webhooks directly from this page to your running dev server, but saving fixtures lets you re-run tests without touching GitHub at all.
+
+## Testing log output
+
+Probot uses [pino](https://getpino.io/) for logging. You can capture log output in tests by passing a custom `pino` instance backed by a writable stream:
+
+```js
+import pino from "pino";
+import Stream from "stream";
+import { Probot, ProbotOctokit } from "probot";
+
+const output = [];
+
+const streamLogsToOutput = new Stream.Writable({ objectMode: true });
+streamLogsToOutput._write = (object, encoding, done) => {
+  output.push(JSON.parse(object));
+  done();
+};
+
+const probot = new Probot({
+  id: 1,
+  githubToken: "test",
+  // Disable throttling & retrying requests for easier testing
+  Octokit: ProbotOctokit.defaults({
+    retry: { enabled: false },
+    throttle: { enabled: false },
+  }),
+  log: pino(streamLogsToOutput),
+});
+
+probot.log.info("test");
+// `output` is now:
+// [ { level: 30, time: 1600619283012, pid: 44071, hostname: '...', msg: 'test' } ]
+```
+
+Each log entry is pushed into the `output` array as a parsed object, so you can use normal Jest matchers to assert on log messages and structured fields.
+
+## Testing with TypeScript
+
+If you are writing your tests in TypeScript, import types from `probot` directly. The `ProbotOctokit.defaults()` callback receives `instanceOptions` typed as `any` if TypeScript infers the generic incorrectly — you can annotate it explicitly:
+
+```ts
+import { Probot, ProbotOctokit } from "probot";
+
+const probot = new Probot({
+  githubToken: "test",
+  Octokit: ProbotOctokit.defaults((instanceOptions: any) => ({
+    ...instanceOptions,
+    retry: { enabled: false },
+    throttle: { enabled: false },
+  })),
+});
+```
+
+Import JSON fixture files with the `with { type: "json" }` import attribute, which is supported in Node.js 20+ and TypeScript 5.3+.
+
+## Examples
+
+Real-world apps you can study for test patterns:
+
+<CardGroup cols={2}>
+  <Card title="Settings (Jest)" href="https://github.com/probot/settings/blob/master/test/integration/plugins/repository.test.js">
+    Integration tests for the Settings app using Jest and nock.
+  </Card>
+  <Card title="DCO (Jest)" href="https://github.com/probot/dco/blob/master/test/index.test.js">
+    Tests for the DCO (Developer Certificate of Origin) app with Jest.
+  </Card>
+  <Card title="WIP (Tap)" href="https://github.com/wip/app/tree/master/test/integration">
+    Integration tests for the WIP app using the Tap test runner.
+  </Card>
+  <Card title="Auto-Me-Bot (Mocha/Sinon)" href="https://github.com/TomerFi/auto-me-bot/tree/main/tests">
+    Tests using Mocha and Sinon as an alternative to Jest.
+  </Card>
+</CardGroup>

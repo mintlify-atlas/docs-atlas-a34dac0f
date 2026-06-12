@@ -1,0 +1,103 @@
+---
+title: "Paginate GitHub API Responses in Probot"
+sidebarTitle: "Pagination"
+description: "Use octokit.paginate to fetch all pages of GitHub API results, accumulate data, exit early, or iterate with async generators in your Probot app."
+---
+
+Most GitHub API list endpoints return results in pages of up to 100 items. When your app needs to operate on every item — all open issues, every pull request, all repository collaborators — you must fetch every page. Probot's bundled Octokit client exposes [`octokit.paginate`](https://github.com/octokit/plugin-paginate-rest.js/#readme), a helper that handles the page-walking loop for you so you can focus on what to do with each result.
+
+## Basic pagination
+
+Pass an Octokit endpoint method and its parameters to `octokit.paginate`. An optional callback receives each page's response object as it arrives.
+
+```js
+export default (app) => {
+  app.on("issues.opened", (context) => {
+    context.octokit.paginate(
+      context.octokit.issues.list,
+      context.repo(),
+      (response) => {
+        response.data.issues.forEach((issue) => {
+          context.log.info("Issue: %s", issue.title);
+        });
+      },
+    );
+  });
+};
+```
+
+`context.repo()` automatically injects the `owner` and `repo` fields from the event payload, so you don't have to repeat them.
+
+## Accumulating results
+
+The return value of each callback invocation is collected and concatenated across all pages. Awaiting `paginate` gives you a flat array of every item from every page.
+
+```js
+export default (app) => {
+  app.on("issues.opened", async (context) => {
+    const allIssues = await context.octokit.paginate(
+      context.octokit.issues.list,
+      context.repo(),
+      (response) => response.data,
+    );
+    console.log(allIssues);
+  });
+};
+```
+
+## Early exit
+
+Sometimes you only need to find the first matching item and stopping further requests early saves API quota. Pass a second argument `done` to the callback and call it when you want pagination to stop. You must still return the mapped value for the current page.
+
+```js
+export default (app) => {
+  app.on("issues.opened", (context) => {
+    context.octokit.paginate(
+      context.octokit.issues.list,
+      context.repo(),
+      (res, done) => {
+        for (const issue of res.data) {
+          if (issue.body.includes("something")) {
+            console.log("found it:", issue);
+            done();
+            break;
+          }
+        }
+      },
+    );
+  });
+};
+```
+
+After `done()` is called, no further pages are requested. The callback must still return (or implicitly return `undefined` for) the current page's mapped data — the iteration simply stops after the current batch is processed.
+
+## Async iterators
+
+For maximum control over memory usage or when you want to interleave async work between pages, use `octokit.paginate.iterator()`. It returns an async iterable that yields one response object per page.
+
+```js
+export default (app) => {
+  app.on("issues.opened", async (context) => {
+    for await (const response of octokit.paginate.iterator(
+      context.octokit.issues.list,
+      context.repo(),
+    )) {
+      for (const issue of response.data) {
+        if (issue.body.includes("something")) {
+          return console.log("found it:", issue);
+        }
+      }
+    }
+  });
+};
+```
+
+Because `for await` lazily pulls each page only when the loop body requests the next iteration, this pattern avoids loading all pages into memory at once — useful when dealing with repositories with thousands of issues or pull requests.
+
+<Note>
+  `octokit.paginate` and `octokit.paginate.iterator` are provided by the
+  [`@octokit/plugin-paginate-rest`](https://github.com/octokit/plugin-paginate-rest.js)
+  plugin, which is bundled with Probot's Octokit instance. Refer to that
+  repository for the full API reference and advanced options such as per-page
+  limits.
+</Note>

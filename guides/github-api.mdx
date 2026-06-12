@@ -1,0 +1,163 @@
+---
+title: "Interacting with the GitHub API from Probot"
+sidebarTitle: "GitHub API"
+description: "Use context.octokit to call the GitHub REST and GraphQL APIs with automatic authentication, rate limiting, retries, and pagination support."
+---
+
+Probot uses [GitHub Apps](https://docs.github.com/developers/apps/) for authentication. A GitHub App is a first-class actor on GitHub — similar to a user or organization — that is granted access to repositories when it is installed on a user or organization account. Inside every event handler, Probot provides `context.octokit`: a fully authenticated [Octokit](https://octokit.github.io/rest.js/) client scoped to the installation that triggered the event. You can use it to read data, post comments, create statuses, and do almost anything you can do through the GitHub web interface.
+
+## REST API
+
+`context.octokit` is an instance of [`@octokit/rest`](https://github.com/octokit/rest.js#readme). Every method corresponds directly to a GitHub REST API endpoint, grouped by resource (e.g. `octokit.issues`, `octokit.pulls`, `octokit.repos`).
+
+The [context helpers](#context-helpers) (`context.repo()`, `context.issue()`, etc.) make it easy to build the right parameter objects without having to manually extract `owner`, `repo`, and `number` from the payload:
+
+```js
+export default (app) => {
+  app.on("issues.opened", async (context) => {
+    // context.issue() returns:
+    //   { owner: 'yourname', repo: 'yourrepo', issue_number: 123, body: 'Hello World!' }
+    const params = context.issue({ body: "Hello World!" });
+
+    // Post a comment on the issue
+    return context.octokit.issues.createComment(params);
+  });
+};
+```
+
+See the [full REST API reference](https://octokit.github.io/rest.js/) for all available methods. Note that some endpoints are not yet available to GitHub Apps — check [which endpoints are available for GitHub Apps](https://docs.github.com/en/rest/overview/endpoints-available-for-github-apps) before using a new endpoint.
+
+## GraphQL API
+
+Use `context.octokit.graphql()` to send queries and mutations to the [GitHub GraphQL API](https://docs.github.com/en/graphql). Variables are passed as the second argument:
+
+```js
+// GraphQL mutation to add a comment
+const addComment = `
+  mutation comment($id: ID!, $body: String!) {
+    addComment(input: {subjectId: $id, body: $body}) {
+      clientMutationId
+    }
+  }
+`;
+
+export default (app) => {
+  app.on("issues.opened", async (context) => {
+    context.octokit.graphql(addComment, {
+      id: context.payload.issue.node_id,
+      body: "Hello World",
+    });
+  });
+};
+```
+
+You can pass custom request headers by including a `headers` key in the variables object. This is useful for GitHub API preview features that require an `Accept` header:
+
+```js
+// GraphQL mutation to pin an issue
+const pinIssue = `
+  mutation comment($id: ID!) {
+    pinIssue(input: {subjectId: $id}) {
+      clientMutationId
+    }
+  }
+`;
+
+export default (app) => {
+  app.on("issues.opened", async (context) => {
+    context.octokit.graphql(pinIssue, {
+      id: context.payload.issue.node_id,
+      headers: {
+        accept: "application/vnd.github.elektra-preview+json",
+      },
+    });
+  });
+};
+```
+
+See the [GitHub GraphQL API docs](https://docs.github.com/en/graphql) to explore the full schema.
+
+## Context Helpers
+
+Probot's `context` object exposes three shortcut methods that automatically extract `owner` and `repo` from the event payload — and `number` where applicable — so you don't have to write repetitive boilerplate.
+
+### `context.repo(extra?)`
+
+Returns `{ owner, repo }` merged with any additional object you pass in. Throws if the event payload does not include a `repository` field.
+
+```js
+context.repo({ path: ".github/config.yml" });
+// Returns: { owner: "yourname", repo: "yourrepo", path: ".github/config.yml" }
+```
+
+### `context.issue(extra?)`
+
+Returns `{ owner, repo, issue_number }` merged with any extra fields. The `issue_number` is extracted from `payload.issue.number`, `payload.pull_request.number`, or `payload.number` — whichever is present.
+
+```js
+context.issue({ body: "Hello World!" });
+// Returns: { owner: "yourname", repo: "yourrepo", issue_number: 123, body: "Hello World!" }
+```
+
+### `context.pullRequest(extra?)`
+
+Returns `{ owner, repo, pull_number }` merged with any extra fields. Uses the same number-extraction logic as `context.issue()`.
+
+```js
+context.pullRequest({ body: "Thanks for contributing!" });
+// Returns: { owner: "yourname", repo: "yourrepo", pull_number: 123, body: "Thanks for contributing!" }
+```
+
+## Unauthenticated Events
+
+In most webhook handlers, `context.octokit` is an authenticated client scoped to the installation. However, there are a few events where authentication is impossible:
+
+- [`installation.deleted` and `installation.suspend`](https://docs.github.com/en/developers/webhooks-and-events/webhook-events-and-payloads#installation) — The installation was just removed or suspended, so Probot cannot obtain a token for it.
+- [`marketplace_purchase`](https://docs.github.com/en/developers/webhooks-and-events/webhook-events-and-payloads#marketplace_purchase) — The Marketplace purchase event fires before the app is installed on the account.
+
+For these events, `context.octokit` is unauthenticated. Any attempt to make authenticated API requests will fail with an error that explains the situation.
+
+<Warning>
+  Do not attempt to call GitHub API endpoints that require installation-level authentication inside `installation.deleted`, `installation.suspend`, or `marketplace_purchase` handlers.
+</Warning>
+
+## Rate Limiting and Retries
+
+Probot automatically includes [`@octokit/plugin-throttling`](https://github.com/octokit/plugin-throttling.js) and [`@octokit/plugin-retry`](https://github.com/octokit/plugin-retry.js) in every `context.octokit` instance.
+
+- **Throttling** — When you approach GitHub's rate limits or secondary rate limits, the plugin automatically queues requests and retries them after the appropriate delay instead of throwing immediately.
+- **Retries** — Transient server errors (5xx responses) are retried automatically with exponential back-off.
+
+You do not need to configure anything for single-instance apps. If you are running Probot in a clustered environment (multiple processes or servers), set the `REDIS_URL` environment variable to a Redis connection string. This enables shared, cross-process throttle state so that all instances collectively respect GitHub's rate limits:
+
+```bash
+REDIS_URL=redis://:secret@redis-123.redislabs.com:12345/0
+```
+
+See the [Configuration guide](/guides/configuration#advanced-options) for all available options.
+
+## Pagination
+
+GitHub API list endpoints return paginated results. Octokit provides `octokit.paginate()` and `octokit.iterator()` helpers to work through all pages automatically. See the [Pagination guide](/guides/pagination) for examples and best practices.
+
+## GitHub Enterprise
+
+To run your Probot app against a **GitHub Enterprise Server** (GHES) instance, set the `GHE_HOST` environment variable in your `.env` file:
+
+```bash
+GHE_HOST=github.mycompany.com
+```
+
+When [using Probot programmatically](/guides/development), pass the full REST API base URL via `Probot.defaults()`:
+
+```js
+import { Probot } from "probot";
+
+const MyProbot = Probot.defaults({
+  baseUrl: "https://github.mycompany.com/api/v3",
+});
+```
+
+<Tip>
+  If your GHES instance uses HTTP instead of HTTPS (not recommended for production), you can also set `GHE_PROTOCOL=http` alongside `GHE_HOST`.
+</Tip>

@@ -1,0 +1,194 @@
+---
+title: "The Probot Context Object"
+sidebarTitle: "Context"
+description: "Understand the Context object passed to every Probot webhook handler — access event payloads, authenticated Octokit, logging, and repository helpers."
+---
+
+The `context` object is the central piece of every Probot event handler. It is passed as the sole argument to your `app.on()` callback and bundles together everything you need to inspect the GitHub event and respond to it: the raw payload, an authenticated API client, a structured logger, and a set of convenience helpers that eliminate repetitive boilerplate. Understanding `context` well is the key to writing clean, efficient Probot apps.
+
+## Properties
+
+<ParamField path="context.name" type="string">
+  The name of the webhook event that triggered this handler, for example `"issues"` or `"pull_request"`. When you register a handler with an action filter like `app.on("issues.opened", ...)`, `context.name` is still `"issues"` — the action is in `context.payload.action`.
+</ParamField>
+
+<ParamField path="context.id" type="string">
+  The unique delivery ID assigned by GitHub to this specific webhook delivery. Probot automatically forwards this value as the `x-github-delivery` header on all Octokit requests made inside this handler, which allows GitHub Support to correlate API requests back to the triggering event.
+</ParamField>
+
+<ParamField path="context.payload" type="object">
+  The full, raw webhook payload sent by GitHub. The exact shape depends on the event. When using TypeScript, the payload is narrowed to the correct type based on the generic parameter of `Context<Event>`, giving you full autocomplete and type safety.
+
+  ```ts
+  app.on("issues.opened", async (context) => {
+    // context.payload is typed as the `issues` opened payload
+    const title = context.payload.issue.title;
+    const sender = context.payload.sender.login;
+  });
+  ```
+</ParamField>
+
+<ParamField path="context.octokit" type="ProbotOctokit">
+  An authenticated `ProbotOctokit` instance (based on `@octokit/rest`) scoped to the installation that triggered the event. Use it to call GitHub's REST and GraphQL APIs. See the [GitHub API guide](/guides/github-api) for full usage details.
+</ParamField>
+
+<ParamField path="context.log" type="Logger">
+  A [pino](https://getpino.io/) `Logger` instance that is automatically scoped with metadata about the current event (event name, delivery ID, installation ID). Use it instead of `console.log` so that all log output is consistent and structured.
+
+  ```js
+  app.on("push", async (context) => {
+    context.log.info("Push received");
+    context.log.debug({ payload: context.payload }, "Full push payload");
+  });
+  ```
+
+  The available log levels are `trace`, `debug`, `info`, `warn`, `error`, and `fatal`. The active level is controlled by the `LOG_LEVEL` environment variable.
+</ParamField>
+
+<ParamField path="context.isBot" type="boolean">
+  `true` if the `sender` of the event has `type === "Bot"`. This is a quick guard against infinite loops where your app responds to events that it itself triggered. See [Preventing bot loops](#preventing-bot-loops) below.
+</ParamField>
+
+## Repository Helpers
+
+Three methods on `context` extract common identifier fields from the payload so you do not have to navigate the payload object manually every time you build an API call.
+
+### `context.repo(extra?)`
+
+Returns `{ owner, repo }` merged with any extra object you provide. Throws if the event payload does not contain a `repository` field.
+
+```js
+app.on("push", async (context) => {
+  const repoParams = context.repo();
+  // { owner: "myorg", repo: "myrepo" }
+
+  const withPath = context.repo({ path: ".github/config.yml" });
+  // { owner: "myorg", repo: "myrepo", path: ".github/config.yml" }
+});
+```
+
+### `context.issue(extra?)`
+
+Returns `{ owner, repo, issue_number }` merged with any extra fields. The `issue_number` is read from `payload.issue.number`, `payload.pull_request.number`, or `payload.number` — whichever is present.
+
+```js
+app.on("issues.opened", async (context) => {
+  const commentParams = context.issue({ body: "Thanks for opening this!" });
+  // { owner: "myorg", repo: "myrepo", issue_number: 42, body: "Thanks for opening this!" }
+
+  return context.octokit.issues.createComment(commentParams);
+});
+```
+
+### `context.pullRequest(extra?)`
+
+Returns `{ owner, repo, pull_number }` merged with any extra fields. Uses the same number-extraction logic as `context.issue()`.
+
+```js
+app.on("pull_request.opened", async (context) => {
+  const reviewParams = context.pullRequest({ event: "APPROVE" });
+  // { owner: "myorg", repo: "myrepo", pull_number: 7, event: "APPROVE" }
+});
+```
+
+## Reading App Configuration
+
+`context.config(fileName, defaults?, mergeOptions?)` reads a YAML configuration file from the `.github` directory of the repository that triggered the event. This lets repository owners customize your app's behaviour per-repo without touching your code.
+
+```js
+app.on("push", async (context) => {
+  const config = await context.config("myapp.yml", { enabled: true });
+
+  if (config.enabled) {
+    // do something
+  }
+});
+```
+
+Given a `.github/myapp.yml` file in the repository:
+
+```yaml
+enabled: true
+greeting: "Hello from the repo config!"
+```
+
+`context.config("myapp.yml")` will return `{ enabled: true, greeting: "Hello from the repo config!" }`.
+
+<Steps>
+  <Step title="Provide a default config">
+    Pass a default config object as the second argument. If the file exists, its values are deep-merged on top of the defaults.
+
+    ```js
+    const config = await context.config("myapp.yml", { enabled: true, limit: 10 });
+    ```
+  </Step>
+  <Step title="Use _extends for shared configs">
+    A repository's config file can extend a shared base config from another repository by including an `_extends` key:
+
+    ```yaml
+    _extends: my-org/.github
+    limit: 20
+    ```
+
+    Probot fetches the base config from `.github/myapp.yml` in the `my-org/.github` repository and deep-merges the local file on top.
+  </Step>
+  <Step title="Handle missing files">
+    If the config file does not exist and no `defaultConfig` argument is provided, `context.config()` returns `null`. Always check for this:
+
+    ```js
+    const config = await context.config("myapp.yml");
+    if (!config) return; // no config file found
+    ```
+  </Step>
+</Steps>
+
+<Note>
+  For security, configuration is always read from the **default branch** of the repository. Config changes in pull requests from forks or feature branches are intentionally ignored.
+</Note>
+
+## Preventing Bot Loops
+
+If your app posts a comment or otherwise creates events, GitHub will deliver those events back to your app. Use `context.isBot` to detect when the event sender is a bot and bail out early, preventing infinite loops:
+
+```js
+app.on("issue_comment.created", async (context) => {
+  if (context.isBot) return; // ignore bot comments
+
+  // handle human comment
+  const response = context.issue({ body: "Thanks for your comment!" });
+  return context.octokit.issues.createComment(response);
+});
+```
+
+`context.isBot` checks `context.payload.sender.type === "Bot"`. It returns `false` for events where the `sender` field is absent.
+
+## TypeScript Generics
+
+`Context` is a generic class: `Context<Event extends WebhookEvents>`. When you annotate the `context` parameter with the correct event type, TypeScript narrows `context.payload` to the exact payload shape for that event, giving you full autocomplete and compile-time safety.
+
+```ts
+import { Probot, Context } from "probot";
+
+export default (app: Probot) => {
+  app.on("issues.opened", async (context: Context<"issues.opened">) => {
+    // context.payload is fully typed as the `issues` opened payload
+    const issueTitle: string = context.payload.issue.title;
+    const issueBody: string | null = context.payload.issue.body;
+  });
+};
+```
+
+In practice you rarely need to annotate `context` explicitly — TypeScript infers the correct type from the string literal you pass to `app.on()`. The annotation is most useful when you extract the handler into a separate function:
+
+```ts
+async function handleIssueOpened(context: Context<"issues.opened">) {
+  const title = context.payload.issue.title;
+  await context.octokit.issues.createComment(
+    context.issue({ body: `Issue "${title}" received!` }),
+  );
+}
+
+export default (app: Probot) => {
+  app.on("issues.opened", handleIssueOpened);
+};
+```

@@ -1,47 +1,166 @@
 ---
-title: "Quickstart"
-description: "Begin with a guide on the fastest path to a successful outcome"
+title: "Get Started with Probot in 5 Minutes"
+sidebarTitle: "Quickstart"
+description: "Scaffold, configure, and run your first Probot GitHub App locally using create-probot-app and the built-in setup wizard."
 ---
 
-Describe how someone begins using your product. What is the first thing they need to do? Are there any prerequisites?
-
-A quickstart should take someone from zero to using your product. They'll get a quick win and a sense of what they can accomplish.
-
-## Prerequisites
-
-Before you begin, you must have:
-
-- Requirement one (for example, Node.js 18+, a free account, an API key)
-- Requirement two (for example, a compatible device, a compatible browser, a compatible operating system)
-
-## Get started
+By the end of this guide you'll have a fully working Probot GitHub App running on your local machine, connected to GitHub via live webhook delivery, and responding to real repository events. No manual certificate generation or settings page spelunking required — Probot's setup wizard handles it all.
 
 <Steps>
-  <Step title="Install">
-    Describe how to install your product or sign up.
+
+  <Step title="Prerequisites">
+    You need **Node.js `^20.18.1 || >= 22`** and **npm** installed. Verify your Node.js version by running:
 
     ```bash
-    npm install your-package
+    node -v
     ```
+
+    If the version is below `20.18.1`, install the latest LTS release from [nodejs.org](https://nodejs.org/) or use a version manager like [nvm](https://github.com/nvm-sh/nvm) or [fnm](https://github.com/Schniz/fnm).
   </Step>
-  <Step title="Configure">
-    Describe any setup or configuration needed before first use.
+
+  <Step title="Scaffold the app">
+    Use `create-probot-app` to generate a new project with all required files and dependencies:
 
     ```bash
-    your-cli init
+    npx create-probot-app my-first-app
     ```
+
+    The generator asks a series of questions and then scaffolds your project:
+
+    ```
+    Let's create a Probot app!
+    ? App name: my-first-app
+    ? Description of app: A 'Hello World' GitHub App built with Probot.
+    ? Author's full name: Katie Horne
+    ? Author's email address: katie@auth0.com
+    ? GitHub user or org name: khorne3
+    ? Repository name: my-first-app
+    ? Which template would you like to use? (Use arrow keys)
+    ❯ basic-js
+      basic-ts (use this one for TypeScript support)
+      checks-js
+      git-data-js
+      deploy-js
+
+    Finished scaffolding files!
+
+    Installing dependencies. This may take a few minutes...
+
+    Successfully created my-first-app.
+
+    Begin using your app with:
+      cd my-first-app
+      npm start
+
+    View your app's README for more usage instructions.
+
+    Visit the Probot docs:
+      https://probot.github.io/docs/
+
+    Get help from the community:
+      https://probot.github.io/community/
+
+    Enjoy building your Probot app!
+    ```
+
+    **Available templates:**
+
+    | Template | Description |
+    |---|---|
+    | `basic-js` | Minimal JavaScript starter |
+    | `basic-ts` | Minimal TypeScript starter |
+    | `checks-js` | GitHub Checks API example |
+    | `git-data-js` | Git data API (commits, trees, blobs) example |
+    | `deploy-js` | Deployment events example |
+
+    The two most important generated files are `index.js` (your app logic) and `package.json` (npm module definition).
   </Step>
-  <Step title="Run it">
-    Show the first thing a user does to see it working.
+
+  <Step title="Start the server">
+    Navigate into your new project directory and start the development server:
 
     ```bash
-    your-cli start
+    cd my-first-app
+    npm start
     ```
+
+    Because you haven't yet registered a GitHub App, Probot starts in **setup mode**:
+
+    ```
+    INFO     (probot):
+    INFO     (probot): Welcome to Probot!
+    INFO     (probot): Probot is in setup mode, webhooks cannot be received and
+    INFO     (probot): custom routes will not work until APP_ID and PRIVATE_KEY
+    INFO     (probot): are configured in .env.
+    INFO     (probot): Please follow the instructions at http://localhost:3000 to configure .env.
+    INFO     (probot): Once you are done, restart the server.
+    INFO     (probot):
+    INFO     (server): Running Probot v11.0.5 (Node.js: v15.5.1)
+    INFO     (server): Listening on http://localhost:3000
+    ```
+
+    <Note>
+      If you chose the `basic-ts` template, run `npm run build` before `npm start` to compile TypeScript to JavaScript first.
+    </Note>
   </Step>
+
+  <Step title="Register the GitHub App">
+    Open [http://localhost:3000](http://localhost:3000) in your browser. You'll see Probot's setup wizard.
+
+    1. Click the **Register a GitHub App** button.
+    2. Choose an app name that isn't already taken on GitHub. If you see "Name is already in use" but no such app exists, it may conflict with an existing GitHub organization name — try a different name.
+    3. GitHub will walk you through the App creation flow and then redirect you back to your local server.
+    4. After the redirect, open your project's `.env` file — it will be automatically populated with the `APP_ID`, `PRIVATE_KEY`, and `WEBHOOK_SECRET` values that GitHub sent back.
+    5. Stop the server with <kbd>Ctrl</kbd>+<kbd>C</kbd> and restart it with `npm start` to pick up the new credentials.
+
+    GitHub App Manifests (the technology powering the wizard) take care of generating all required settings automatically, including the webhook URL, permissions, and event subscriptions.
+  </Step>
+
+  <Step title="Install on a repository">
+    After restarting the server, navigate to your app's settings page on GitHub at `https://github.com/apps/your-app-name`. Click the **Install** button and select a test repository where you want the app to receive events.
+  </Step>
+
+  <Step title="Trigger a webhook">
+    Open the test repository in your browser and create a new issue. If you used the `basic-js` template, Probot will respond by posting a comment on the issue. Watch your terminal for log output confirming the webhook was received and processed.
+  </Step>
+
 </Steps>
 
-<Tip>
-  Give people a way to get help. This could be a link to a support page, a chat with a customer support agent, or a forum for your product.
+## The Generated App
 
-  Example: Need help? Reach out to us at [support@yourcompany.com](mailto:support@yourcompany.com).
-</Tip>
+The `basic-js` template creates the following `index.js` for you:
+
+```js
+/**
+ * This is the main entrypoint to your Probot app
+ * @param {import('probot').Probot} app
+ */
+export default (app) => {
+  // Your code here! Read more at https://probot.github.io/docs/
+  app.on("issues.opened", async (context) => {
+    const issueComment = context.issue({
+      body: "Thanks for opening this issue!",
+    });
+    return context.octokit.issues.createComment(issueComment);
+  });
+};
+```
+
+`context.issue()` is a convenience helper that automatically merges `{ owner, repo, issue_number }` from the webhook payload into any object you pass it, so you don't have to extract those fields manually.
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Hello World" icon="hand-wave" href="/guides/hello-world">
+    Understand Probot's core building blocks — events, context, and the Octokit API client.
+  </Card>
+  <Card title="Development" icon="code" href="/guides/development">
+    Explore local development workflows, manual app configuration, debugging, and programmatic usage.
+  </Card>
+  <Card title="Configuration" icon="gear" href="/guides/configuration">
+    Learn about every environment variable Probot supports, from `APP_ID` to `LOG_LEVEL`.
+  </Card>
+  <Card title="Testing" icon="flask" href="/guides/testing">
+    Write unit and integration tests for your Probot app using the recommended testing patterns.
+  </Card>
+</CardGroup>

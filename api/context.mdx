@@ -1,0 +1,362 @@
+---
+title: "Context Class — Webhook Event Handler API"
+sidebarTitle: "Context"
+description: "API reference for the Probot Context class — access event payloads, authenticated Octokit, logging helpers, repo/issue/PR shortcuts, and config loading."
+---
+
+`Context` is passed to every webhook event handler. It wraps the raw GitHub webhook event and provides an authenticated `ProbotOctokit` client, a scoped logger, and a set of convenience helpers for extracting common repository and issue parameters — so you can focus on your app logic instead of boilerplate.
+
+## Import
+
+```ts
+import { Context } from "probot";
+import type { ApplicationFunction } from "probot";
+```
+
+---
+
+## Generic Type
+
+`Context` is generic over the webhook event name: `Context<Event extends WebhookEvents>`.
+
+When you register a handler with `app.on()`, TypeScript automatically narrows the generic parameter so that `context.payload` is typed to the exact payload shape for that event. You rarely need to supply the type argument yourself.
+
+```ts
+app.on("issues.opened", async (context) => {
+  // context is Context<"issues.opened">
+  // context.payload is typed as the issues.opened payload
+  const title = context.payload.issue.title;
+  const repoName = context.payload.repository.name;
+});
+```
+
+You can also annotate your own functions explicitly:
+
+```ts
+import type { Context } from "probot";
+
+async function handleIssue(context: Context<"issues.opened">) {
+  const { title, number } = context.payload.issue;
+  context.log.info({ number }, `Issue opened: ${title}`);
+}
+```
+
+---
+
+## Properties
+
+### `context.name`
+
+**Type:** `string`
+
+The top-level webhook event name, e.g. `"issues"`, `"pull_request"`, `"push"`. This is the event _family_ name without the action suffix.
+
+```ts
+app.on("issues.opened", async (context) => {
+  console.log(context.name); // "issues"
+});
+```
+
+---
+
+### `context.id`
+
+**Type:** `string`
+
+The unique delivery ID assigned by GitHub to this specific webhook delivery. Probot automatically attaches this as the `x-github-delivery` header on all Octokit API requests made within the handler, enabling GitHub Support to correlate outbound requests with the triggering event.
+
+```ts
+app.on("push", async (context) => {
+  context.log.info({ deliveryId: context.id }, "Processing push event");
+});
+```
+
+---
+
+### `context.payload`
+
+**Type:** Narrowed webhook payload (e.g. `PushEvent`, `IssuesOpenedEvent`)
+
+The parsed JSON payload sent by GitHub for this event. The type is narrowed by the `Event` generic parameter — when you use `app.on("issues.opened", ...)`, TypeScript knows the exact shape, including the `action`, `issue`, `repository`, `sender`, and `installation` fields.
+
+```ts
+app.on("pull_request.closed", async (context) => {
+  const { merged, number } = context.payload.pull_request;
+  if (merged) {
+    context.log.info(`PR #${number} was merged`);
+  }
+});
+```
+
+---
+
+### `context.octokit`
+
+**Type:** `ProbotOctokit`
+
+An authenticated Octokit client, pre-configured for the installation that triggered the event. It includes the full REST API (`context.octokit.rest`), pagination helpers (`context.octokit.paginate`), and the config plugin (`context.octokit.config`).
+
+The client is built on top of `@octokit/core` and bundles the following plugins:
+- `@octokit/plugin-rest-endpoint-methods` — typed REST methods
+- `@octokit/plugin-paginate-rest` — automatic pagination
+- `@octokit/plugin-retry` — automatic retries on 5xx errors
+- `@octokit/plugin-throttling` — rate-limit and secondary-rate-limit handling
+- `@probot/octokit-plugin-config` — `.github` config file loading
+
+```ts
+app.on("issues.opened", async (context) => {
+  await context.octokit.issues.createComment(
+    context.issue({ body: "Thanks for opening this issue!" }),
+  );
+});
+```
+
+---
+
+### `context.log`
+
+**Type:** `Logger` (pino)
+
+A [pino](https://getpino.io) logger scoped to the current event delivery. Each log line automatically includes the event name and delivery ID for easy log correlation.
+
+```ts
+app.on("push", async (context) => {
+  context.log.info("Received a push event");
+  context.log.debug({ commits: context.payload.commits.length }, "Commit count");
+  context.log.warn("Unexpected branch pattern detected");
+});
+```
+
+---
+
+### `context.isBot`
+
+**Type:** `boolean`
+
+`true` when `payload.sender.type === "Bot"`. Use this to avoid infinite loops when your app reacts to its own activity (e.g. comments it created itself).
+
+```ts
+app.on("issue_comment.created", async (context) => {
+  if (context.isBot) {
+    // Ignore comments from bots (including ourselves)
+    return;
+  }
+
+  await context.octokit.issues.createComment(
+    context.issue({ body: "Thanks for your comment!" }),
+  );
+});
+```
+
+<Warning>
+  Not all webhook event types include a `sender` field. In those cases `isBot` will be `false`. See the [GitHub webhook documentation](https://docs.github.com/en/webhooks/webhook-events-and-payloads) for which events include `sender`.
+</Warning>
+
+---
+
+## Methods
+
+### `context.repo(extra?)`
+
+Returns an object containing `owner` and `repo` extracted from `payload.repository`. Pass any extra key/value pairs to merge them into the result. This is the base helper used by all other parameter-building methods.
+
+```ts
+public repo<T>(object?: T): { owner: string; repo: string } & T
+```
+
+```ts
+app.on("push", async (context) => {
+  // { owner: "octocat", repo: "hello-world" }
+  const repoParams = context.repo();
+
+  // { owner: "octocat", repo: "hello-world", path: "README.md" }
+  const fileParams = context.repo({ path: "README.md" });
+
+  const { data } = await context.octokit.repos.getContent(fileParams);
+});
+```
+
+<Warning>
+  Throws an error if `payload.repository` is absent — this can happen for org-level or app-level events such as `installation` or `marketplace_purchase`.
+</Warning>
+
+---
+
+### `context.issue(extra?)`
+
+Returns an object containing `owner`, `repo`, and `issue_number`, merged with any extra properties you supply. The `issue_number` is resolved from `payload.issue.number`, `payload.pull_request.number`, or `payload.number` (in that order).
+
+```ts
+public issue<T>(object?: T): { owner: string; repo: string; issue_number: number } & T
+```
+
+```ts
+app.on("issues.opened", async (context) => {
+  // { owner: "octocat", repo: "hello-world", issue_number: 42 }
+  const issueParams = context.issue();
+
+  // { owner: "octocat", repo: "hello-world", issue_number: 42, body: "Hello!" }
+  await context.octokit.issues.createComment(
+    context.issue({ body: "Hello!" }),
+  );
+
+  // Close the issue
+  await context.octokit.issues.update(
+    context.issue({ state: "closed" }),
+  );
+});
+```
+
+---
+
+### `context.pullRequest(extra?)`
+
+Returns an object containing `owner`, `repo`, and `pull_number`. Mirrors `context.issue()` but uses the `pull_number` key required by pull-request API endpoints.
+
+```ts
+public pullRequest<T>(object?: T): { owner: string; repo: string; pull_number: number } & T
+```
+
+```ts
+app.on("pull_request.opened", async (context) => {
+  // { owner: "octocat", repo: "hello-world", pull_number: 7 }
+  const prParams = context.pullRequest();
+
+  // Merge the pull request
+  await context.octokit.pulls.merge(
+    context.pullRequest({ merge_method: "squash" }),
+  );
+});
+```
+
+---
+
+### `context.config(fileName, defaults?, mergeOptions?)`
+
+Asynchronously reads a YAML (or JSON) configuration file from the `.github/` directory of the repository and returns it as a typed object. Configuration is only loaded from the repository's **default branch** — changes in pull requests from different branches or forks are ignored for security.
+
+```ts
+public async config<T>(
+  fileName: string,
+  defaultConfig?: T,
+  deepMergeOptions?: MergeOptions,
+): Promise<T | null>
+```
+
+<ParamField body="fileName" type="string" required>
+  The name of the configuration file inside `.github/`, e.g. `"config.yml"` reads from `.github/config.yml`.
+</ParamField>
+
+<ParamField body="defaultConfig" type="T">
+  An object of default values. When the file exists, its values are deep-merged on top of these defaults using [deepmerge](https://github.com/TehShrike/deepmerge). When the file does not exist, the defaults are returned as-is.
+</ParamField>
+
+<ParamField body="mergeOptions" type="MergeOptions">
+  Options passed directly to `deepmerge` to control how arrays and objects are merged. See the [deepmerge documentation](https://github.com/TehShrike/deepmerge#options) for available options.
+</ParamField>
+
+**Returns:** `Promise<T | null>` — the merged config object, or `null` if the file is not found and no `defaultConfig` was provided.
+
+<Tabs>
+  <Tab title="Basic usage">
+    ```ts
+    // .github/myapp.yml:
+    // autoClose: true
+    // greeting: "Hello from config!"
+
+    app.on("issues.opened", async (context) => {
+      const config = await context.config("myapp.yml");
+
+      if (!config) {
+        // File not found and no defaults — skip
+        return;
+      }
+
+      if (config.autoClose) {
+        await context.octokit.issues.update(
+          context.issue({ state: "closed" }),
+        );
+      }
+    });
+    ```
+  </Tab>
+  <Tab title="With defaults">
+    ```ts
+    app.on("issues.opened", async (context) => {
+      const config = await context.config("myapp.yml", {
+        autoClose: false,
+        greeting: "Thanks for opening an issue!",
+      });
+
+      // config is always non-null when defaults are provided
+      await context.octokit.issues.createComment(
+        context.issue({ body: config.greeting }),
+      );
+    });
+    ```
+  </Tab>
+  <Tab title="Cross-repo extends">
+    ```yml
+    # .github/myapp.yml in a consumer repo
+    _extends: my-org/.github
+    autoClose: true
+    ```
+
+    ```ts
+    // Probot automatically fetches and merges the base config
+    // from the `_extends` repository before returning
+    const config = await context.config("myapp.yml", { autoClose: false });
+    ```
+  </Tab>
+</Tabs>
+
+<Note>
+  Config files support an `_extends` key to inherit settings from a base file in another repository (e.g. `_extends: my-org/.github`). This allows organisations to maintain shared default configurations. The feature is powered by [`@probot/octokit-plugin-config`](https://github.com/probot/octokit-plugin-config).
+</Note>
+
+<Tip>
+  For more control over how config files are read and merged, use `context.octokit.config.get(params)` directly from the `@probot/octokit-plugin-config` plugin.
+</Tip>
+
+---
+
+## Full Example
+
+```ts
+import type { ApplicationFunction } from "probot";
+
+const app: ApplicationFunction = (probot) => {
+  probot.on("issues.opened", async (context) => {
+    // Ignore bots
+    if (context.isBot) return;
+
+    // Load config with defaults
+    const config = await context.config("myapp.yml", {
+      greeting: "Thanks for opening this issue!",
+    });
+
+    // Post a comment using the issue shorthand
+    await context.octokit.issues.createComment(
+      context.issue({ body: config!.greeting }),
+    );
+
+    // Log the delivery for observability
+    context.log.info(
+      { issue: context.payload.issue.number },
+      "Replied to new issue",
+    );
+  });
+
+  probot.on(
+    ["pull_request.opened", "pull_request.reopened"],
+    async (context) => {
+      context.log.debug(
+        context.pullRequest(),
+        "Pull request opened or reopened",
+      );
+    },
+  );
+};
+
+export default app;
+```

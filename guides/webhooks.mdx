@@ -1,0 +1,124 @@
+---
+title: "Receiving GitHub Webhook Events in Probot"
+sidebarTitle: "Webhooks"
+description: "Learn how to subscribe to GitHub webhook events using app.on(), filter by action type, handle multiple events, and catch errors in Probot."
+---
+
+[GitHub webhooks](https://docs.github.com/en/developers/webhooks-and-events/about-webhooks) are HTTP POST requests that GitHub sends to your app whenever something significant happens — a push to a branch, an issue being opened, a pull request merged, and many more. Probot listens for these events and routes them to the handlers you register, so you can automate responses without writing any HTTP-handling boilerplate.
+
+## Subscribing to Events
+
+Use `app.on(eventName, callback)` to register a handler for a specific webhook event. Probot calls your callback with a [`context`](/guides/context) object that contains the full event payload, an authenticated Octokit client, a logger, and several helper methods.
+
+```js
+export default (app) => {
+  app.on("push", async (context) => {
+    // Code was pushed to the repo
+    app.log.info("Received push event", context.payload);
+  });
+};
+```
+
+The `context` object is the central concept in every Probot handler. It gives you everything you need to inspect the event and call back to GitHub. See the [Context guide](/guides/context) for a full reference.
+
+## Filtering by Action
+
+Many GitHub webhook events include an `action` field that describes what specifically happened. For example, the `issues` event fires for `opened`, `closed`, `edited`, `labeled`, and many other actions. You can target a single action by appending it to the event name with a dot:
+
+```js
+export default (app) => {
+  app.on("issues.opened", async (context) => {
+    app.log.info("A new issue was just opened", context.payload);
+  });
+};
+```
+
+This is equivalent to listening for the `issues` event and checking `context.payload.action === "opened"` yourself — Probot does that filtering for you automatically.
+
+## Multiple Events
+
+To run the same logic for more than one event or action, pass an array of event names to `app.on()`:
+
+```js
+export default (app) => {
+  app.on(["issues.opened", "issues.edited"], async (context) => {
+    app.log.info("An issue was opened or edited", context.payload);
+  });
+};
+```
+
+You can mix plain event names (e.g. `"push"`) with action-filtered names (e.g. `"pull_request.opened"`) in the same array.
+
+## Catching All Events
+
+`app.onAny()` fires for every webhook event your app receives, regardless of type. This is useful for logging, auditing, or building generic middleware:
+
+```js
+export default (app) => {
+  app.onAny(async (context) => {
+    app.log.info({ event: context.name, action: context.payload.action });
+  });
+};
+```
+
+<Note>
+  `app.onAny()` only fires for events that GitHub actually delivers to your app. Make sure the relevant event types are enabled in your GitHub App's settings under **Permissions & events**.
+</Note>
+
+## Error Handling
+
+Use `app.onError()` to register a global error handler. This is called whenever any event handler throws an unhandled error:
+
+```js
+export default (app) => {
+  app.onError(async (error) => {
+    app.log.error(error);
+  });
+};
+```
+
+The callback receives the raw `Error` object. You can use this hook to send errors to an external service, add custom logging, or trigger alerts. For automatic Sentry integration, see the [`SENTRY_DSN` environment variable](/guides/configuration#advanced-options).
+
+## Available Webhook Events
+
+Probot supports every event exposed by the [`@octokit/webhooks`](https://github.com/octokit/webhooks.js/#webhook-events) package, which mirrors GitHub's full webhook catalogue.
+
+Below are the most commonly used event categories and their actions:
+
+| Event | Common Actions |
+|---|---|
+| `issues` | `opened`, `edited`, `closed`, `reopened`, `labeled`, `unlabeled`, `assigned` |
+| `issue_comment` | `created`, `edited`, `deleted` |
+| `pull_request` | `opened`, `edited`, `closed`, `synchronize`, `reopened`, `labeled`, `review_requested` |
+| `pull_request_review` | `submitted`, `edited`, `dismissed` |
+| `pull_request_review_comment` | `created`, `edited`, `deleted` |
+| `push` | _(no action field — fires on every push)_ |
+| `check_run` | `created`, `completed`, `rerequested`, `requested_action` |
+| `check_suite` | `completed`, `requested`, `rerequested` |
+| `create` | _(branch or tag created)_ |
+| `delete` | _(branch or tag deleted)_ |
+| `deployment` | `created` |
+| `deployment_status` | `created` |
+| `discussion` | `created`, `edited`, `closed`, `answered` |
+| `fork` | _(no action field)_ |
+| `installation` | `created`, `deleted`, `suspend`, `unsuspend`, `new_permissions_accepted` |
+| `label` | `created`, `edited`, `deleted` |
+| `release` | `published`, `unpublished`, `created`, `edited`, `deleted`, `prereleased`, `released` |
+| `repository` | `created`, `deleted`, `archived`, `unarchived`, `publicized`, `privatized` |
+| `star` | `created`, `deleted` |
+| `status` | _(commit status changed)_ |
+| `workflow_run` | `completed`, `requested`, `in_progress` |
+
+<Note>
+  This table covers the most common events. For the complete list of every event name and its possible actions — along with full TypeScript types for each payload — see the [@octokit/webhooks.js repository](https://github.com/octokit/webhooks.js/#webhook-events).
+</Note>
+
+## Webhook Delivery
+
+When a relevant event occurs on GitHub, GitHub signs the payload with your `WEBHOOK_SECRET` and sends an HTTP `POST` request to your app's configured webhook URL (by default `/api/github/webhooks`).
+
+Probot validates the `X-Hub-Signature-256` header on every incoming request automatically — no extra code required. Requests with an invalid or missing signature are rejected before your handlers ever run. This validation is powered by `@octokit/webhooks` under the hood.
+
+<Tip>
+  During local development, use a [smee.io](https://smee.io) proxy to forward GitHub webhook events to your machine. Set `WEBHOOK_PROXY_URL` in your `.env` file to your smee channel URL. See the [Configuration guide](/guides/configuration) for details.
+</Tip>

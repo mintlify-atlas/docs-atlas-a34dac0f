@@ -1,0 +1,138 @@
+---
+title: "Add Custom HTTP Routes to Your Probot App"
+sidebarTitle: "HTTP Routes"
+description: "Extend your Probot app with custom HTTP endpoints using Express or Fastify by integrating with createNodeMiddleware or the addHandler function."
+---
+
+Probot apps are primarily event-driven, but you can also expose custom HTTP endpoints alongside your webhook handlers. Whether you need a health check route, a REST API, or a webhook for a third-party service, Probot lets you integrate popular HTTP frameworks like Express and Fastify alongside your GitHub App logic.
+
+## The addHandler function
+
+When Probot calls your app function, it passes an `options` object as the second argument. The `options.addHandler` property lets you register a raw Node.js HTTP handler directly with Probot's built-in server.
+
+A `Handler` is defined as:
+
+```ts
+type Handler = (
+  req: IncomingMessage,
+  res: ServerResponse,
+) => void | boolean | Promise<void | boolean>;
+```
+
+Returning `true` (or a promise that resolves to `true`) signals that the handler has responded to the request and no further handlers should be invoked. Returning `false` or `void` passes the request along to the next registered handler.
+
+```js
+export default (app, options) => {
+  options.addHandler((req, res) => {
+    if (req.url === "/health") {
+      res.writeHead(200).end("OK");
+      return true;
+    }
+  });
+
+  app.on("push", async (context) => {
+    context.log.info("Push event received");
+  });
+};
+```
+
+## Express v5 integration
+
+If you need the full power of Express — middleware, routers, body parsing, and more — you can mount Probot as middleware inside an Express application using `createNodeMiddleware`.
+
+```js
+import Express from "express";
+import { createNodeMiddleware, createProbot } from "probot";
+
+const express = Express();
+
+const app = (probot) => {
+  probot.on("push", async () => {
+    probot.log.info("Push event received");
+  });
+};
+
+const middleware = await createNodeMiddleware(app, {
+  webhooksPath: "/api/github/webhooks",
+  probot: createProbot({
+    env: {
+      APP_ID,
+      PRIVATE_KEY,
+      WEBHOOK_SECRET,
+    },
+  }),
+});
+
+express.use(middleware);
+express.use(Express.json());
+express.get("/custom-route", (req, res) => {
+  res.json({ status: "ok" });
+});
+
+express.listen(3000, () => {
+  console.log(`Server is running at http://localhost:3000`);
+});
+```
+
+In this pattern, `createNodeMiddleware` wraps Probot as a standard Express-compatible middleware. Any route registered after `express.use(middleware)` is handled by Express normally, while GitHub webhook events are forwarded to Probot at the configured `webhooksPath`.
+
+## Fastify v5 integration
+
+Fastify requires a small adapter to bridge its request/reply model to Node.js's raw `IncomingMessage` and `ServerResponse` objects that Probot expects.
+
+```js
+import Fastify from "fastify";
+import { createNodeMiddleware, createProbot } from "probot";
+
+const fastify = Fastify();
+
+// Declare a route
+fastify.get("/hello-world", function (request, reply) {
+  reply.send({ hello: "world" });
+});
+
+const app = (app) => {
+  app.on("push", async () => {
+    app.log.info("Push event received");
+  });
+};
+
+const middleware = await createNodeMiddleware(app, {
+  webhooksPath: "/api/github/webhooks",
+  probot: createProbot({
+    env: {
+      APP_ID,
+      PRIVATE_KEY,
+      WEBHOOK_SECRET,
+    },
+  }),
+});
+
+const wrappedMiddleware = async (req, reply) => {
+  req.raw.body = JSON.stringify(req.body);
+  await middleware(req.raw, reply.raw);
+  return reply;
+};
+
+fastify.post("/api/github/webhooks", middleware);
+
+const address = await fastify.listen({ port: 3000 });
+
+console.log(`Server is running at ${address}`);
+```
+
+The key step is the `wrappedMiddleware` function, which serializes the parsed Fastify body back to a string on `req.raw.body` before delegating to the Probot Node.js middleware.
+
+<Note>
+  When deploying to a serverless platform such as AWS Lambda or Vercel, the
+  platform manages the HTTP lifecycle for you. In these environments, use
+  `createNodeMiddleware` directly as the entry-point handler and let the
+  platform route requests — there is no long-running server to attach
+  `addHandler` to.
+</Note>
+
+## Accessing the server
+
+For advanced use cases — such as programmatically controlling server startup, configuring TLS, or loading multiple app functions — you can instantiate the `Server` class directly. The `Server` class exposes `load()`, `start()`, and `stop()` methods and gives you fine-grained control over the underlying `http.Server`.
+
+See the [Server API reference](/api/server) for the full interface.

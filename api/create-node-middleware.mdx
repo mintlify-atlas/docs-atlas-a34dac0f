@@ -1,0 +1,145 @@
+---
+title: "createNodeMiddleware() — Express and Serverless Webhook Handler"
+sidebarTitle: "createNodeMiddleware()"
+description: "createNodeMiddleware() wraps a Probot app as a Node.js HTTP middleware compatible with Express, Fastify, serverless functions, and raw http.createServer."
+---
+
+`createNodeMiddleware()` converts a Probot application function into a standard Node.js HTTP request handler. Use it to integrate Probot into an existing Express (or compatible) server, mount it on a custom URL path, or deploy it as a serverless function on platforms such as Vercel, Netlify, or AWS Lambda. Unlike `run()`, `createNodeMiddleware()` gives you full control over the HTTP server layer.
+
+## Import
+
+```js
+import { createNodeMiddleware } from "probot";
+```
+
+## Signature
+
+```ts
+async function createNodeMiddleware(
+  appFn: ApplicationFunction,
+  options: {
+    probot: Probot;
+    webhooksPath?: string;
+  }
+): Promise<
+  (
+    request: IncomingMessage,
+    response: ServerResponse,
+    next?: (err?: Error) => void,
+  ) => boolean | void | Promise<void | boolean>
+>
+```
+
+## Parameters
+
+<ParamField path="appFn" type="ApplicationFunction" required>
+  Your Probot application function. It receives a `Probot` instance and an options object, and registers webhook event listeners via `app.on(...)`. It may be synchronous or return a `Promise`.
+
+  ```ts
+  type ApplicationFunction = (
+    app: Probot,
+    options: ApplicationFunctionOptions,
+  ) => void | Promise<void>;
+  ```
+</ParamField>
+
+<ParamField path="options.probot" type="Probot" required>
+  A configured `Probot` instance. Use [`createProbot()`](/api/create-probot) to create one from environment variables, or `new Probot(options)` for fully programmatic configuration.
+</ParamField>
+
+<ParamField path="options.webhooksPath" type="string">
+  The URL path at which the middleware will receive GitHub webhook `POST` requests. Defaults to the path configured on the `probot` instance (`/api/github/webhooks`). Override this when mounting the middleware under a different route in your server.
+</ParamField>
+
+## Returns
+
+<ResponseField name="Promise<Handler>" type="Promise<(req, res, next?) => boolean | void | Promise<void | boolean>>">
+  Resolves with a Node.js-compatible request handler. The handler returns `true` if it handled the request (and has written a response), or calls `next()` and returns `false` if the request did not match the webhook path — allowing downstream middleware to take over.
+</ResponseField>
+
+## Usage examples
+
+<Tabs>
+  <Tab title="Simplest (serverless)">
+    Export the middleware directly as your serverless function's default export. `createProbot()` reads `APP_ID`, `PRIVATE_KEY`, and `WEBHOOK_SECRET` from environment variables.
+
+    ```js
+    import { createNodeMiddleware, createProbot } from "probot";
+    import app from "./app.js";
+
+    export default await createNodeMiddleware(app, { probot: createProbot() });
+    ```
+  </Tab>
+
+  <Tab title="Custom webhook path">
+    Override the path at which GitHub delivers webhooks. Useful when your serverless platform routes to a specific API path.
+
+    ```js
+    import { createNodeMiddleware, createProbot } from "probot";
+    import app from "./app.js";
+
+    export default await createNodeMiddleware(app, {
+      probot: createProbot(),
+      webhooksPath: "/api/github/webhooks",
+    });
+    ```
+  </Tab>
+
+  <Tab title="Express">
+    Mount the Probot middleware inside an existing Express app. Any request that does not match the webhook path is passed to subsequent Express middleware via `next()`.
+
+    ```js
+    import express from "express";
+    import { createNodeMiddleware, createProbot } from "probot";
+    import app from "./app.js";
+
+    const expressApp = express();
+    const middleware = await createNodeMiddleware(app, { probot: createProbot() });
+
+    expressApp.use(middleware);
+
+    // your other routes
+    expressApp.get("/health", (_req, res) => res.send("OK"));
+
+    expressApp.listen(3000);
+    ```
+  </Tab>
+
+  <Tab title="Raw http.createServer">
+    Use the middleware directly with Node's built-in `http` module. Call `next` to handle unmatched requests yourself.
+
+    ```js
+    import { createServer } from "node:http";
+    import { createNodeMiddleware, createProbot } from "probot";
+    import app from "./app.js";
+
+    const middleware = await createNodeMiddleware(app, { probot: createProbot() });
+
+    const server = createServer((req, res) => {
+      middleware(req, res, () => {
+        res.writeHead(404);
+        res.end("Not found");
+      });
+    });
+
+    server.listen(3000);
+    ```
+  </Tab>
+</Tabs>
+
+## How the middleware handles requests
+
+When a request arrives, `createNodeMiddleware()` works through an internal chain of handlers in order:
+
+1. Any custom handlers registered by your `appFn` via `options.addHandler` (advanced use).
+2. The Probot webhook handler, which validates the `X-Hub-Signature-256` header, parses the payload, and dispatches the event to your `app.on(...)` listeners.
+
+If none of the handlers claim the request, the optional `next` callback is invoked. If an unhandled error is thrown during processing, the middleware responds with `HTTP 500` and logs the error.
+
+<Note>
+  **Vercel users:** set the `NODEJS_HELPERS=0` environment variable in your Vercel project settings to prevent Vercel's runtime from attempting to parse the raw webhook response body, which can interfere with payload signature validation.
+</Note>
+
+<Tip>
+  When deploying to a serverless environment, make sure `APP_ID`, `PRIVATE_KEY`, and `WEBHOOK_SECRET` are set as environment variables. Use `PRIVATE_KEY` with newlines encoded as literal `\n` characters, or `PRIVATE_KEY_PATH` pointing to a `.pem` file accessible at runtime.
+</Tip>

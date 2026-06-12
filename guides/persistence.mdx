@@ -1,0 +1,233 @@
+---
+title: "Storing Data in Your Probot App"
+sidebarTitle: "Persistence"
+description: "Choose the right persistence strategy for your Probot app — from using GitHub's own APIs as a datastore to integrating MongoDB, MySQL, Postgres, or Firebase."
+---
+
+Most Probot apps don't need a dedicated database. GitHub's APIs already expose rich, queryable data — issues, pull requests, comments, labels, statuses, and repository files — and for the majority of GitHub App use-cases that is more than enough. Adding external storage increases operational complexity, so it's worth reaching for GitHub-native storage first before introducing a separate database.
+
+## Using GitHub as a datastore
+
+Probot wraps the GitHub API through the Octokit client, giving your app access to a variety of built-in storage primitives:
+
+- **Comments API** — Read, create, update, and delete comments on issues and pull requests. Comments can hold structured data in fenced code blocks or hidden HTML comments.
+- **Status API** — Read and set commit statuses to track pipeline state, deployment information, or any boolean flag tied to a specific commit.
+- **Search API** — GitHub's powerful search API can query across issues, pull requests, code, and commits, acting as a read path for data you've stored elsewhere in GitHub.
+- **Labels API** — Read, create, and apply labels to issues and pull requests to encode categorical state without any external store.
+- **`context.config()`** — Load a YAML configuration file from `.github/` in the target repository (or the organization's `.github` repo). This is the standard way to let users configure your app per-repository.
+
+For apps that need to stash arbitrary key/value data without a full database, the [`probot-metadata`](/guides/extensions#probot-metadata) extension hides structured data inside GitHub issue and pull request comments. It isn't meant to be highly scalable or secure, but it's a lightweight solution that requires zero infrastructure.
+
+<Tip>
+  Before reaching for a database, consider
+  [`probot-metadata`](https://github.com/probot/metadata). It lets you store
+  simple key/value pairs directly on issues and pull requests with no extra
+  infrastructure. See [Extensions](/guides/extensions) for usage examples.
+</Tip>
+
+## Using a database
+
+When your app genuinely needs external persistence — storing data that doesn't map naturally to GitHub objects, high-volume writes, or complex queries — you can integrate any Node.js-compatible database. The examples below illustrate a few popular choices. Note that these are community-endorsed patterns; your implementation will vary based on your hosting environment and data model.
+
+### MongoDB with Mongoose
+
+[MongoDB](https://mongodb.com) is a popular NoSQL document database. [Mongoose](http://mongoosejs.com) provides a schema-based model layer on top of the MongoDB Node.js driver.
+
+**Define your schema:**
+
+```js
+// PeopleSchema.js
+
+import * as mongoose from "mongoose";
+
+const Schema = mongoose.Schema;
+
+const PeopleSchema = new Schema({
+  name: {
+    type: String,
+    required: true,
+  },
+});
+
+export default mongoose.model("People", PeopleSchema);
+```
+
+**Use the model in your app:**
+
+```js
+// index.js
+
+import * as mongoose from "mongoose";
+
+// Connect to the Mongo database using credentials
+// in your environment variables
+const mongoUri = `mongodb://${process.env.DB_HOST}`;
+
+mongoose.connect(mongoUri, {
+  user: process.env.DB_USER,
+  pass: process.env.DB_PASS,
+  useMongoClient: true,
+});
+
+// Register the mongoose model
+import People from "./PeopleSchema.js";
+
+export default (app) => {
+  app.on("issues.opened", async (context) => {
+    // Find all the people in the database
+    const people = await People.find().exec();
+
+    // Generate a string using all the peoples' names.
+    // It would look like: 'Jason, Jane, James, Jennifer'
+    const peoplesNames = people.map((person) => person.name).join(", ");
+
+    // `context` extracts information from the event, which can be passed to
+    // GitHub API calls. This will return:
+    //   { owner: 'yourname', repo: 'yourrepo', number: 123, body: 'The following people are in the database: Jason, Jane, James, Jennifer' }
+    const params = context.issue({
+      body: `The following people are in the database: ${peoplesNames}`,
+    });
+
+    // Post a comment on the issue
+    return context.octokit.issues.createComment(params);
+  });
+};
+```
+
+### MySQL
+
+The [`@databases/mysql`](https://www.atdatabases.org/docs/mysql.html) package provides a Promise-based MySQL client with tagged template literal query building.
+
+**Create a shared connection:**
+
+```js
+// connection.js
+import { connect } from "@databases/mysql";
+
+// DATABASE_URL = mysql://my-user:my-password@localhost/my-db
+const connection = connect(process.env.DATABASE_URL);
+
+export default connection;
+```
+
+**Use the connection in your app:**
+
+```js
+// index.js
+import { sql } from "@databases/mysql";
+import connection from "./connection.js";
+
+export default (app) => {
+  app.on("issues.opened", async (context) => {
+    // Find all the people in the database
+    const people = await connection.query(sql`SELECT * FROM people`);
+
+    // Generate a string using all the peoples' names.
+    // It would look like: 'Jason, Jane, James, Jennifer'
+    const peoplesNames = people.map((key) => people[key].name).join(", ");
+
+    // `context` extracts information from the event, which can be passed to
+    // GitHub API calls. This will return:
+    //   { owner: 'yourname', repo: 'yourrepo', number: 123, body: 'The following people are in the database: Jason, Jane, James, Jennifer' }
+    const params = context.issue({
+      body: `The following people are in the database: ${peoplesNames}`,
+    });
+
+    // Post a comment on the issue
+    return context.octokit.issues.createComment(params);
+  });
+};
+```
+
+### Postgres
+
+The [`@databases/pg`](https://www.atdatabases.org/docs/pg.html) package offers the same ergonomic tagged template API as `@databases/mysql`, targeting PostgreSQL.
+
+**Create a shared connection:**
+
+```js
+// connection.js
+import { connect } from "@databases/pg";
+
+// DATABASE_URL = postgresql://my-user:my-password@localhost/my-db
+const connection = connect(process.env.DATABASE_URL);
+
+export default connection;
+```
+
+**Use the connection in your app:**
+
+```js
+// index.js
+import { sql } from "@databases/pg";
+import connection from "./connection.js";
+
+export default (app) => {
+  app.on("issues.opened", async (context) => {
+    // Find all the people in the database
+    const people = await connection.query(sql`SELECT * FROM people`);
+
+    // Generate a string using all the peoples' names.
+    // It would look like: 'Jason, Jane, James, Jennifer'
+    const peoplesNames = people.map((key) => people[key].name).join(", ");
+
+    // `context` extracts information from the event, which can be passed to
+    // GitHub API calls. This will return:
+    //   { owner: 'yourname', repo: 'yourrepo', number: 123, body: 'The following people are in the database: Jason, Jane, James, Jennifer' }
+    const params = context.issue({
+      body: `The following people are in the database: ${peoplesNames}`,
+    });
+
+    // Post a comment on the issue
+    return context.octokit.issues.createComment(params);
+  });
+};
+```
+
+### Firebase
+
+[Firebase](https://firebase.google.com/) is Google's application platform that includes a real-time JSON database. For server-side apps, consider using the [Firebase Admin SDK](https://firebase.google.com/docs/database/admin/start) instead of the client SDK for better security.
+
+```js
+// index.js
+
+import * as firebase from "firebase";
+// Set the configuration for your app
+// TODO: Replace with your project's config object
+const config = {
+  apiKey: "apiKey",
+  authDomain: "projectId.firebaseapp.com",
+  databaseURL: "https://databaseName.firebaseio.com",
+};
+firebase.initializeApp(config);
+
+const database = firebase.database();
+
+export default (app) => {
+  app.on("issues.opened", async (context) => {
+    // Find all the people in the database
+    const people = await database
+      .ref("/people")
+      .once("value")
+      .then((snapshot) => {
+        return snapshot.val();
+      });
+
+    // Generate a string using all the peoples' names.
+    // It would look like: 'Jason, Jane, James, Jennifer'
+    const peoplesNames = Object.keys(people)
+      .map((key) => people[key].name)
+      .join(", ");
+
+    // `context` extracts information from the event, which can be passed to
+    // GitHub API calls. This will return:
+    //   { owner: 'yourname', repo: 'yourrepo', number: 123, body: 'The following people are in the database: Jason, Jane, James, Jennifer' }
+    const params = context.issue({
+      body: `The following people are in the database: ${peoplesNames}`,
+    });
+
+    // Post a comment on the issue
+    return context.octokit.issues.createComment(params);
+  });
+};
+```

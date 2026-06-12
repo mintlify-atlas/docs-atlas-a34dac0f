@@ -1,0 +1,66 @@
+---
+title: "Simulate Webhook Events During Probot Development"
+sidebarTitle: "Simulate Webhooks"
+description: "Use the probot receive CLI command to replay saved webhook payloads locally without waiting for real GitHub events during development."
+---
+
+When iterating on your Probot app locally, creating real GitHub events — opening issues, merging pull requests — every time you want to test a code change is slow and tedious. Instead, save a webhook payload to a file once and replay it as many times as you like using the `probot receive` CLI command.
+
+## Saving a webhook payload
+
+GitHub records every webhook delivery made to your app. You can download a payload directly from the delivery history.
+
+<Steps>
+  <Step title="Open your GitHub App settings">
+    Navigate to [github.com/settings/apps](https://github.com/settings/apps) and select the app you are working on.
+  </Step>
+  <Step title="Go to the Advanced tab">
+    Click the **Advanced** tab to see the **Recent Deliveries** list.
+  </Step>
+  <Step title="Expand a delivery">
+    Click on any delivery to expand it. It shows the request headers, the JSON payload, and the response your server returned.
+  </Step>
+  <Step title="Copy the payload">
+    Switch to the **Payload** view and copy the full JSON body.
+  </Step>
+  <Step title="Save it as a fixture file">
+    Paste the JSON into a file in your project. A conventional location is `test/fixtures/`, for example:
+
+    ```
+    test/fixtures/issues.labeled.json
+    ```
+  </Step>
+</Steps>
+
+<Note>
+  Only the JSON payload is saved — not the HTTP headers that GitHub sends alongside the webhook. The `X-GitHub-Delivery`, `X-Hub-Signature-256`, and other headers are **not** replayed when you use `probot receive`.
+</Note>
+
+## Replaying the webhook
+
+Once you have a saved payload file, use the `probot receive` CLI command to deliver it to your running app:
+
+```bash
+$ node_modules/.bin/probot receive -e <event-name> -p <path-to-fixture> <path-to-app>
+```
+
+| Flag | Description |
+|------|-------------|
+| `-e` | The event type (e.g. `pull_request`, `issues`) |
+| `-p` | Path to the JSON fixture file |
+
+The final positional argument is the path to your app's entry point.
+
+### Example
+
+To simulate a `pull_request.labeled` event using a saved fixture:
+
+```bash
+$ node_modules/.bin/probot receive -e pull_request -p test/fixtures/pull_request.labeled.json ./index.js
+```
+
+<Note>
+  The `-e` flag takes the **event type** — such as `pull_request` or `issues` — not the action (such as `labeled`). The action is already encoded inside the JSON payload itself. You can confirm the correct event type by looking at the `X-GitHub-Event` header shown in the GitHub delivery history.
+</Note>
+
+This command starts your app, delivers the payload as if it arrived from GitHub, and exits. It is ideal for manual smoke-testing a specific scenario during development. For automated testing, see the [Testing guide](/guides/testing) which uses `probot.receive()` programmatically alongside nock-mocked API responses.

@@ -1,0 +1,137 @@
+---
+title: "Best Practices for Building Probot Apps"
+sidebarTitle: "Best Practices"
+description: "Design guidelines for Probot apps covering empathy, autonomy, configuration, dry runs, and repo-stored settings with _extends inheritance."
+---
+
+Well-designed GitHub Apps feel like a natural part of a developer's workflow: they communicate clearly, act predictably, and respect the people and repositories they work with. The guidelines below cover the core principles — empathy, autonomy, and configuration — that separate apps that developers love from apps that frustrate them.
+
+## Empathy — Avoid the Uncanny Valley
+
+Understanding how people will experience interactions with your app is fundamental to building something useful. Think carefully about every message, comment, or status your app posts — these are communications with real people.
+
+The [uncanny valley](https://en.wikipedia.org/wiki/Uncanny_valley) is the observation that people's positive response to a humanoid robot increases as it becomes more lifelike — right up until it becomes almost-but-not-quite human, at which point it turns unsettling. The same effect applies to bots.
+
+Your app should be empathetic and helpful, but it must not pretend to be a human. Everyone interacting with it knows it's an app; leaning into that identity is more honest and more effective than trying to mimic human warmth.
+
+- 😄 **Do this:** "Latest build failures: [list of failures]..."
+- 😢 **Avoid this:** "Hey there! You asked for the build failures, so I went and dug them up for you: [list of failures]... Have a fantastic day!"
+
+Keep messages direct, informative, and clearly machine-authored. Save personality for your README — not your issue comments.
+
+## Autonomy
+
+GitHub Apps are granted broad permissions when installed. With that power comes the responsibility to act conservatively and never surprise the people who installed your app.
+
+### Never Take Bulk Actions Without Permission
+
+Being installed on an account is sufficient permission for actions taken in direct response to a single user action — for example, replying to one issue or adding a label when a PR is opened. It is **not** permission to take bulk actions like labelling all open issues, closing every stale PR, or scanning all repositories.
+
+An app **must** have explicit, opt-in permission before performing bulk operations.
+
+For example, the [stale](https://github.com/probot/stale) app will only scan a target repository for stale issues and pull requests if `.github/stale.yml` exists in that repository. The presence of the config file is the explicit opt-in.
+
+### Include Dry Run Functionality
+
+A dry run is a mode in which your app logs what actions it would take without actually taking them. This lets administrators preview the impact of enabling your app before committing to it.
+
+- An app **must** offer a dry run mode if it does anything destructive (deleting branches, closing issues, removing collaborators, etc.).
+- An app **should** offer a dry run mode in all other cases as well.
+
+For example, the [stale](https://github.com/probot/stale) app performs a dry run automatically when no `.github/stale.yml` file is present in the target repository — providing a safe preview mode out of the box.
+
+## Configuration
+
+### Require Minimal Configuration
+
+Apps **should** provide sensible defaults for all settings so that they work correctly immediately after installation without any additional setup. A user should be able to install your app and have it do something useful right away.
+
+### Provide Full Configuration
+
+Apps **should** allow every setting to be customized on a per-installation basis. Sensible defaults are a starting point, not a ceiling — power users will want to tune the app to their specific workflow.
+
+### Store Configuration in the Repository
+
+Any configuration **should** be stored in the target repository itself, not in a separate database or admin panel. Unless the app uses files from an established convention, configuration **should** live in the `.github` directory.
+
+```yaml .github/my-app.yml
+labels:
+  - bug
+  - enhancement
+comment: "Thanks for opening this issue!"
+```
+
+Use `context.config(fileName, defaults)` to load this file in your app:
+
+```js
+export default (app) => {
+  app.on("issues.opened", async (context) => {
+    // Loads .github/my-app.yml, falling back to the org .github repo,
+    // then merging with the provided defaults.
+    const config = await context.config("my-app.yml", {
+      comment: "Thanks for your contribution!",
+    });
+
+    if (config.comment) {
+      return context.octokit.issues.createComment(
+        context.issue({ body: config.comment }),
+      );
+    }
+  });
+};
+```
+
+If `.github/my-app.yml` is not found in the target repository, Probot automatically falls back to the same file in the organization's `.github` repository. This lets organizations share a single configuration across all their repositories without duplicating files.
+
+### Sharing Configuration with `_extends`
+
+Users can explicitly inherit configuration from another repository using the `_extends` key. This is useful for organizations that want to centralize settings in one place.
+
+**Extend from a repository in the same organization:**
+
+```yaml
+# .github/test.yml
+_extends: github-settings
+# Override values from the extended config or define new values
+name: myrepo
+```
+
+This merges with `.github/test.yml` from the `github-settings` repository in the same organization:
+
+```yaml
+# github-settings:.github/test.yml
+shared1: will be merged
+shared2: will also be merged
+```
+
+**Extend from a repository in a different organization:**
+
+```yaml
+_extends: other/probot-settings
+other: DDD
+```
+
+**Extend from a specific path within a repository:**
+
+```yaml
+_extends: probot-settings:.github/other_test.yaml
+other: FFF
+```
+
+**Extend using the special `.github` repository shorthand:**
+
+```yaml
+# octocat/repo1:.github/test.yaml
+_extends: .github
+other: GGG
+
+# octocat/.github:test.yaml
+other: HHH
+```
+
+Inherited configurations must live in the **exact same path** within their source repository as the file that extends them.
+
+<Tip>
+  For the full `context.config()` API — including default merging behavior,
+  schema validation, and caching — see the [Context guide](/guides/context).
+</Tip>

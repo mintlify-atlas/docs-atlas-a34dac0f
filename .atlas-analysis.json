@@ -1,0 +1,107 @@
+{
+  "projectType": "framework",
+  "projectName": "Probot",
+  "projectDescription": "A Node.js/TypeScript framework for building GitHub Apps that automate and improve workflows by listening to webhook events and interacting with the GitHub API.",
+  "theme": "luma",
+  "primaryColor": "#0aaad0",
+  "lightColor": "#ea4738",
+  "darkColor": "#c3d1be",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "guides/hello-world",
+              "guides/development"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "guides/webhooks",
+              "guides/github-api",
+              "guides/context",
+              "guides/configuration"
+            ]
+          },
+          {
+            "group": "Building Apps",
+            "pages": [
+              "guides/http",
+              "guides/pagination",
+              "guides/persistence",
+              "guides/extensions",
+              "guides/best-practices"
+            ]
+          },
+          {
+            "group": "Testing & Debugging",
+            "pages": [
+              "guides/testing",
+              "guides/simulating-webhooks",
+              "guides/logging"
+            ]
+          },
+          {
+            "group": "Deployment",
+            "pages": [
+              "guides/deployment"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Core API",
+            "pages": [
+              "api/probot",
+              "api/context",
+              "api/server"
+            ]
+          },
+          {
+            "group": "Utilities",
+            "pages": [
+              "api/probot-octokit",
+              "api/run",
+              "api/create-node-middleware",
+              "api/create-probot"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Webhook event handling via app.on(), app.onAny(), and app.onError()",
+    "Authenticated Octokit client for GitHub REST and GraphQL APIs",
+    "Built-in setup wizard for automatic GitHub App registration",
+    "Support for Node.js, serverless (AWS Lambda, Vercel, Netlify, Google Cloud Functions), Azure Functions, and GitHub Actions",
+    "TypeScript-first with full type safety for webhook payloads",
+    "Context object with helpers for repo(), issue(), pullRequest(), isBot, and config()",
+    "Pino-based structured logging with Sentry error tracking support",
+    "Redis-backed request throttling for cluster deployments",
+    "Manifest-based app creation flow for frictionless setup",
+    "Extensible via plugins: probot-commands, probot-metadata, probot-attachments"
+  ],
+  "publicApiSurface": [
+    "Probot class (constructor, on, onAny, onError, load, auth, receive, ready, getNodeMiddleware)",
+    "Context class (repo, issue, pullRequest, isBot, config, octokit, log)",
+    "Server class (load, loadHandlerFactory, start, stop)",
+    "ProbotOctokit class (Octokit with Probot plugins: retry, throttle, pagination, REST endpoints)",
+    "run(appFnOrArgv, additionalOptions) — start a Probot server",
+    "createNodeMiddleware(appFn, options) — Express/Node.js middleware adapter",
+    "createProbot(options) — create a Probot instance from environment variables",
+    "ApplicationFunction type — (app: Probot, options: ApplicationFunctionOptions) => void",
+    "Options interface — appId, privateKey, secret, webhookPath, redisConfig, log, etc.",
+    "CLI: probot run <app.js>",
+    "CLI: probot receive -e <event> -p <payload.json> <app.js>"
+  ]
+}

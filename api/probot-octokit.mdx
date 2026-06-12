@@ -1,0 +1,135 @@
+---
+title: "ProbotOctokit — GitHub API Client with Probot Plugins"
+sidebarTitle: "ProbotOctokit"
+description: "ProbotOctokit is Probot's pre-configured Octokit client with retry, throttling, pagination, REST endpoint methods, and GitHub Enterprise compatibility built in."
+---
+
+`ProbotOctokit` is an Octokit constructor pre-configured with all the plugins Probot needs to interact with the GitHub API: automatic request retries on server errors, rate-limit-aware throttling, REST endpoint methods, cursor-based pagination, and GitHub Enterprise Server compatibility. It is the Octokit class used internally by every `Context` object passed to your event handlers, and it can also be instantiated directly for standalone API access.
+
+## Import
+
+```js
+import { ProbotOctokit } from "probot";
+```
+
+## Built-in plugins
+
+`ProbotOctokit` is assembled from [`@octokit/core`](https://github.com/octokit/core.js) using `.plugin()`. The following plugins are included automatically — no configuration required:
+
+| Plugin | Purpose |
+|---|---|
+| `@octokit/plugin-retry` | Automatically retries failed requests on `5xx` responses with exponential back-off |
+| `@octokit/plugin-throttling` | Enforces GitHub's primary and secondary rate limits, retrying after the appropriate wait window |
+| `@octokit/plugin-paginate-rest` | Adds `octokit.paginate()` for transparently iterating over all pages of a paginated response |
+| `@octokit/plugin-rest-endpoint-methods` | Adds fully-typed convenience methods such as `octokit.issues.createComment()` for every GitHub REST endpoint |
+| `@octokit/plugin-enterprise-compatibility` | Adjusts API paths for compatibility with GitHub Enterprise Server |
+| `@probot/octokit-plugin-config` | Adds `octokit.config.get()` for reading `.github/*.yml` configuration files from a repository |
+
+The throttle plugin is enabled by default with `onRateLimit` and `onSecondaryRateLimit` handlers that log a warning and automatically retry. The `userAgent` header is set to `probot/<version>` on every request.
+
+## Using ProbotOctokit directly
+
+You can create a standalone `ProbotOctokit` instance outside of a Probot app by passing an `auth` option. This is useful for scripts that need access to the GitHub API with Probot's default plugin set.
+
+```js
+import { ProbotOctokit } from "probot";
+
+const octokit = new ProbotOctokit({
+  auth: {
+    token: "yourToken",
+  },
+});
+
+const { data } = await octokit.issues.listForRepo({
+  owner: "octocat",
+  repo: "hello-world",
+});
+```
+
+## Customizing with plugins
+
+Because `ProbotOctokit` is a standard Octokit class, you can extend it with additional plugins using the static `.plugin()` method, or bake in shared defaults using the static `.defaults()` method.
+
+**Adding a custom plugin:**
+
+```js
+import { ProbotOctokit } from "probot";
+
+function myPlugin(octokit) {
+  return {
+    hello() {
+      octokit.log.info("Hello from my plugin!");
+    },
+  };
+}
+
+const MyOctokit = ProbotOctokit.plugin(myPlugin);
+const octokit = new MyOctokit({ auth: { token: "yourToken" } });
+octokit.hello();
+```
+
+**Creating a pre-configured subclass with `.defaults()`:**
+
+```js
+import { ProbotOctokit } from "probot";
+
+const EnterpriseOctokit = ProbotOctokit.defaults({
+  baseUrl: "https://github.my-company.com/api/v3",
+});
+
+const octokit = new EnterpriseOctokit({ auth: { token: "yourToken" } });
+```
+
+Pass a custom `Octokit` constructor to `run()` or `createProbot()` to use it throughout your entire Probot app:
+
+```js
+import { run, ProbotOctokit } from "probot";
+import app from "./app.js";
+
+run(app, {
+  Octokit: ProbotOctokit.plugin(myPlugin),
+});
+```
+
+## In tests
+
+Throttling and retry add latency to test suites. Disable them by creating a subclass via `.defaults()` and passing it to your `Probot` constructor:
+
+```js
+import { Probot, ProbotOctokit } from "probot";
+
+const probot = new Probot({
+  appId: 123,
+  privateKey: "...",
+  Octokit: ProbotOctokit.defaults({
+    retry: { enabled: false },
+    throttle: { enabled: false },
+  }),
+});
+```
+
+## Redis-backed throttling
+
+By default, throttling state is kept in process memory. In a multi-process or clustered deployment, this means each worker maintains its own independent rate limit counter, which can lead to exceeding GitHub's rate limits.
+
+To share throttle state across processes, point Probot at a Redis instance using the `REDIS_URL` environment variable or the `redisConfig` option:
+
+```bash
+REDIS_URL=redis://localhost:6379
+```
+
+```js
+import { createProbot } from "probot";
+
+const probot = createProbot({
+  overrides: {
+    redisConfig: "redis://localhost:6379",
+  },
+});
+```
+
+`redisConfig` also accepts a [`RedisOptions`](https://github.com/luin/ioredis) object from `ioredis` for advanced connection configuration such as TLS, authentication, and sentinel support.
+
+<Note>
+  For the full Octokit API surface — including all REST endpoint methods and request options — see the [`@octokit/core` documentation](https://github.com/octokit/core.js) and the [Octokit.js reference](https://octokit.github.io/rest.js/).
+</Note>

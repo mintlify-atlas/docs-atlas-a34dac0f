@@ -1,72 +1,99 @@
 {
   "$schema": "https://mintlify.com/docs.json",
-  "theme": "mint",
-  "name": "Mintlify Starter Kit",
+  "name": "Probot",
+  "theme": "luma",
   "colors": {
-    "primary": "#16A34A",
-    "light": "#07C983",
-    "dark": "#15803D"
+    "primary": "#0aaad0",
+    "light": "#ea4738",
+    "dark": "#c3d1be"
   },
-  "favicon": "/favicon.svg",
-  "navigation": {
-    "pages": [
-      {
-        "group": "Getting Started",
-        "pages": [
-          "index",
-          "quickstart"
-        ]
-      }
-    ],
-    "global": {
-      "anchors": [
-        {
-          "anchor": "Documentation",
-          "href": "https://mintlify.com/docs",
-          "icon": "book-open-cover"
-        },
-        {
-          "anchor": "Blog",
-          "href": "https://mintlify.com/blog",
-          "icon": "newspaper"
-        }
-      ]
-    }
-  },
+  "favicon": "https://icons.duckduckgo.com/ip3/probot.github.io.ico",
   "logo": {
-    "light": "/logo/light.svg",
-    "dark": "/logo/dark.svg"
+    "light": "https://media.brand.dev/92d63502-9d19-4ba8-8e12-70d83e05ef73.png",
+    "dark": "https://media.brand.dev/92d63502-9d19-4ba8-8e12-70d83e05ef73.png"
   },
   "navbar": {
-    "links": [
-      {
-        "label": "Support",
-        "href": "mailto:hi@mintlify.com"
-      }
-    ],
     "primary": {
-      "type": "button",
-      "label": "Dashboard",
-      "href": "https://app.mintlify.com"
+      "type": "github",
+      "href": "https://github.com/probot/probot"
     }
-  },
-  "contextual": {
-    "options": [
-      "copy",
-      "view",
-      "chatgpt",
-      "claude",
-      "perplexity",
-      "mcp",
-      "cursor",
-      "vscode"
-    ]
   },
   "footer": {
     "socials": {
-      "x": "https://x.com/mintlify",
-      "github": "https://github.com/mintlify",
-      "linkedin": "https://linkedin.com/company/mintlify"
+      "github": "https://github.com/probot/probot"
     }
+  },
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "guides/hello-world",
+              "guides/development"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "guides/webhooks",
+              "guides/github-api",
+              "guides/context",
+              "guides/configuration"
+            ]
+          },
+          {
+            "group": "Building Apps",
+            "pages": [
+              "guides/http",
+              "guides/pagination",
+              "guides/persistence",
+              "guides/extensions",
+              "guides/best-practices"
+            ]
+          },
+          {
+            "group": "Testing & Debugging",
+            "pages": [
+              "guides/testing",
+              "guides/simulating-webhooks",
+              "guides/logging"
+            ]
+          },
+          {
+            "group": "Deployment",
+            "pages": [
+              "guides/deployment"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Core API",
+            "pages": [
+              "api/probot",
+              "api/context",
+              "api/server"
+            ]
+          },
+          {
+            "group": "Utilities",
+            "pages": [
+              "api/probot-octokit",
+              "api/run",
+              "api/create-node-middleware",
+              "api/create-probot"
+            ]
+          }
+        ]
+      }
+    ]
   }
 }

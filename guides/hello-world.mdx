@@ -1,0 +1,136 @@
+---
+title: "Build Your First Probot App: Hello World"
+sidebarTitle: "Hello World"
+description: "Learn Probot's core structure by building a simple autoresponder app that comments on every new GitHub issue."
+---
+
+In this guide you'll build a simple autoresponder — a Probot app that listens for newly opened GitHub issues and automatically posts a "Hello World!" comment in reply. Along the way you'll learn the three core concepts that every Probot app is built on: the **app function**, **event listeners**, and the **context object**.
+
+## The App Function
+
+A Probot app is a [Node.js module](https://nodejs.org/api/modules.html) that exports a single function:
+
+```js
+export default (app) => {
+  // your code here
+};
+```
+
+The `app` parameter is an instance of [`Probot`](https://probot.github.io/api/latest/classes/probot.Probot.html). It is the main entry point for registering event listeners and accessing the logger. Probot calls this function once at startup, passing in the fully initialised `Probot` instance.
+
+## Listening to Events
+
+Use `app.on` to register a listener for any [GitHub webhook event](/guides/webhooks). The first argument is the event name (in `event.action` dot-notation), and the second is an async handler function:
+
+```js
+export default (app) => {
+  app.on("issues.opened", async (context) => {
+    // A new issue was opened — what should we do with it?
+    context.log.info(context.payload);
+  });
+};
+```
+
+Probot automatically validates each incoming webhook request and routes it to the correct listener. Your handler is only called for the specific event you subscribed to.
+
+## Using the Context Object
+
+The [`context`](https://probot.github.io/api/latest/classes/context.Context.html) argument passed to every handler contains everything you need to act on the event:
+
+| Property | Description |
+|---|---|
+| `context.payload` | The full GitHub webhook payload for the event |
+| `context.octokit` | An authenticated Octokit API client scoped to the installation |
+| `context.log` | A structured logger with context about the event pre-applied |
+| `context.name` | The event name (e.g. `"issues"`) |
+| `context.id` | The unique delivery GUID for this webhook event |
+
+A particularly useful helper is `context.issue()`, which merges `{ owner, repo, issue_number }` from the webhook payload into whatever object you pass it:
+
+```js
+// Given a webhook payload for issue #123 in "yourname/yourrepo", this returns:
+// { owner: 'yourname', repo: 'yourrepo', issue_number: 123, body: 'Hello World!' }
+const params = context.issue({ body: "Hello World!" });
+```
+
+This saves you from manually extracting repository coordinates from `context.payload` every time you make an API call.
+
+## Making an API Call
+
+Putting it all together, here is the complete autoresponder app:
+
+```js
+export default (app) => {
+  app.on("issues.opened", async (context) => {
+    // `context.issue()` extracts { owner, repo, issue_number } from the payload
+    // and merges it with the object you pass in.
+    const params = context.issue({ body: "Hello World!" });
+
+    // Post a comment on the issue using the authenticated Octokit client
+    return context.octokit.issues.createComment(params);
+  });
+};
+```
+
+`context.octokit` is automatically authenticated with an installation access token scoped to the repository that triggered the event. You don't need to manage tokens or headers yourself.
+
+## Handling Multiple Events
+
+Pass an array of event names to `app.on` to handle several events with one listener:
+
+```js
+export default (app) => {
+  app.on(["issues.opened", "issues.edited"], async (context) => {
+    context.log.info("An issue was opened or edited");
+  });
+};
+```
+
+This is equivalent to calling `app.on` twice — the same handler function is registered for each event in the array.
+
+## Catching All Events
+
+Two special methods let you subscribe to every event or intercept errors globally:
+
+```js
+export default (app) => {
+  // Called for every webhook event your app receives
+  app.onAny(async (context) => {
+    context.log.info({ event: context.name, action: context.payload.action });
+  });
+
+  // Called whenever an event handler throws an error
+  app.onError(async (error) => {
+    app.log.error(error);
+  });
+};
+```
+
+`app.onAny` is useful for audit logging or debugging. `app.onError` is the right place to report errors to an external service such as Sentry.
+
+<Tip>
+  Not sure what to build? Browse the [probot/ideas](https://github.com/probot/ideas/issues) repository for community-submitted app ideas waiting for someone to build them.
+</Tip>
+
+## TypeScript
+
+If you're building a TypeScript app, the `context` object is fully typed. Import `Probot` from the `probot` package and use it as a type annotation on the `app` parameter to get complete IntelliSense and compile-time safety:
+
+```ts
+import { Probot } from "probot";
+
+export default (app: Probot) => {
+  app.on("issues.opened", async (context) => {
+    // context.payload is typed as the issues.opened webhook payload
+    const issueNumber = context.payload.issue.number;
+    context.log.info(`Issue #${issueNumber} was opened`);
+
+    const params = context.issue({ body: "Hello World!" });
+    return context.octokit.issues.createComment(params);
+  });
+};
+```
+
+<Note>
+  For accurate payload types, enable `strictNullChecks` (or `strict`) in your `tsconfig.json`. Without it, TypeScript may incorrectly infer some payload fields as `never`. See the [TypeScript support section](/guides/development#typescript-support) for details.
+</Note>

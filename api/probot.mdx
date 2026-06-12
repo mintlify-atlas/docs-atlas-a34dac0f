@@ -1,0 +1,338 @@
+---
+title: "Probot Class — Core GitHub App Framework API"
+sidebarTitle: "Probot"
+description: "Complete API reference for the Probot class — constructor options, webhook event methods (on, onAny, onError), authentication, and middleware generation."
+---
+
+`Probot` is the core class of the framework. You instantiate it with your GitHub App credentials and use it to subscribe to webhook events. It manages authentication, webhook routing, and lifecycle initialization behind a simple, event-driven API.
+
+## Import
+
+```js
+import { Probot } from "probot";
+```
+
+---
+
+## Constructor
+
+### `new Probot(options)`
+
+Creates a new Probot instance. Either `appId` + `privateKey` **or** `githubToken` must be provided. All other options are optional.
+
+<ParamField body="appId" type="number | string" required>
+  The numeric App ID from your GitHub App's settings page. Required unless `githubToken` is provided. Accepts a number or a numeric string.
+</ParamField>
+
+<ParamField body="privateKey" type="string" required>
+  The full contents of the `.pem` private key file downloaded from your GitHub App's settings. Required unless `githubToken` is provided.
+</ParamField>
+
+<ParamField body="secret" type="string">
+  The webhook secret used to validate incoming payloads from GitHub. Defaults to `"development"` when not set.
+</ParamField>
+
+<ParamField body="githubToken" type="string">
+  A GitHub personal access token (PAT) or installation token. Use this as an alternative to `appId` + `privateKey` for simple single-repository integrations. When provided, `appId` and `privateKey` are not required.
+</ParamField>
+
+<ParamField body="Octokit" type="typeof ProbotOctokit">
+  A custom Octokit constructor to use instead of the built-in `ProbotOctokit`. Useful for adding extra plugins or overriding defaults.
+</ParamField>
+
+<ParamField body="log" type="Logger">
+  A pre-configured [pino](https://getpino.io) logger instance. When omitted, Probot creates one according to `logLevel` and `logFormat`.
+</ParamField>
+
+<ParamField body="logLevel" type="string">
+  Minimum log level. One of `"trace"`, `"debug"`, `"info"`, `"warn"`, `"error"`, or `"fatal"`. Defaults to `"warn"`.
+</ParamField>
+
+<ParamField body="logFormat" type="string">
+  Output format for log lines. `"json"` emits newline-delimited JSON; `"pretty"` emits human-readable output. Defaults to `"pretty"`.
+</ParamField>
+
+<ParamField body="redisConfig" type="RedisOptions | string">
+  A Redis connection URL (e.g. `"redis://localhost:6379"`) or an [ioredis `RedisOptions`](https://github.com/luin/ioredis) object. When provided, Probot uses Redis to share the installation access-token cache across multiple server instances (cluster deployments).
+</ParamField>
+
+<ParamField body="port" type="number">
+  The TCP port the HTTP server will listen on. Defaults to `3000`. Only used when the server is started via `Server`.
+</ParamField>
+
+<ParamField body="host" type="string">
+  The hostname or IP address the HTTP server will bind to. Defaults to `"localhost"`.
+</ParamField>
+
+<ParamField body="baseUrl" type="string">
+  The base URL of the GitHub API. Override this to point at a GitHub Enterprise Server (GHES) instance, e.g. `"https://github.example.com/api/v3"`.
+</ParamField>
+
+<ParamField body="webhookPath" type="string">
+  The URL path that the webhook handler will be mounted on. Defaults to `"/api/github/webhooks"`.
+</ParamField>
+
+---
+
+## Static Members
+
+### `Probot.defaults(options)`
+
+Returns a new subclass of `Probot` with the given `options` pre-applied as constructor defaults. Options passed to `new` still override these defaults. This is the recommended way to configure Probot when passing it to `Server`.
+
+```js
+import { Probot } from "probot";
+
+const MyProbot = Probot.defaults({
+  appId: 123,
+  privateKey: "contents of your .pem file",
+  secret: "your-webhook-secret",
+});
+
+// MyProbot behaves exactly like Probot but with those options built in
+const probot = new MyProbot();
+```
+
+### `Probot.version`
+
+A static string containing the currently installed Probot version, read from the package at build time.
+
+```js
+console.log(Probot.version); // e.g. "13.4.2"
+```
+
+---
+
+## Instance Methods
+
+### `app.on(eventName, callback)`
+
+Subscribes to one or more webhook events. `callback` is called with a [`Context`](/api/context) object every time a matching event is received.
+
+`eventName` may be:
+- A string event name, e.g. `"issues"` (all issue actions) or `"issues.opened"` (only opened).
+- An array of event name strings to subscribe to multiple events with one handler.
+
+```js
+// Single event
+app.on("issues.opened", async (context) => {
+  const comment = context.issue({ body: "Thanks for opening this issue!" });
+  await context.octokit.issues.createComment(comment);
+});
+
+// Multiple events
+app.on(["pull_request.opened", "pull_request.reopened"], async (context) => {
+  context.log.info("PR was opened or reopened");
+});
+```
+
+<Note>
+  Handlers registered before Probot finishes initializing are queued and replayed automatically once initialization completes. You don't need to `await app.ready()` before calling `app.on()`.
+</Note>
+
+---
+
+### `app.onAny(callback)`
+
+Subscribes to **all** webhook events. The callback signature is identical to `app.on()` — it receives a `Context` object with the full event payload.
+
+```js
+app.onAny(async (context) => {
+  context.log.info({ event: context.name }, "Received a webhook event");
+});
+```
+
+---
+
+### `app.onError(callback)`
+
+Registers a handler for errors thrown inside any webhook event handler. Useful for global error reporting and alerting.
+
+```js
+app.onError(async (event) => {
+  console.error("Unhandled error in webhook handler:", event.errors);
+});
+```
+
+---
+
+### `app.load(appFn, options?)`
+
+Loads an `ApplicationFunction` (or an array of them) into this Probot instance. `appFn` is called immediately with `(app, options)`.
+
+<ParamField body="appFn" type="ApplicationFunction | ApplicationFunction[]" required>
+  An application function with the signature `(app: Probot, options: ApplicationFunctionOptions) => void | Promise<void>`.
+</ParamField>
+
+<ParamField body="options" type="ApplicationFunctionOptions">
+  Options forwarded to the app function. Defaults to `{ cwd: process.cwd() }`.
+</ParamField>
+
+```js
+import myApp from "./app.js";
+
+await probot.load(myApp);
+
+// Load multiple apps at once
+await probot.load([myApp, anotherApp]);
+```
+
+---
+
+### `app.auth(installationId?)`
+
+Returns a Promise that resolves to an authenticated `ProbotOctokit` instance.
+
+- **Without `installationId`** — returns an app-level authenticated client (JWT-based). Suitable for listing installations, accessing app metadata, etc.
+- **With `installationId`** — returns an installation-level client authenticated with a scoped access token. This is the token your app uses to interact with a repository on behalf of an installation.
+
+<ParamField body="installationId" type="number">
+  The numeric ID of the installation to authenticate as. Omit to get an app-level token.
+</ParamField>
+
+```js
+// App-level auth (JWT)
+const appOctokit = await probot.auth();
+const { data: installations } = await appOctokit.apps.listInstallations();
+
+// Installation-level auth
+const octokit = await probot.auth(12345678);
+const { data: repo } = await octokit.repos.get({
+  owner: "octocat",
+  repo: "hello-world",
+});
+```
+
+<Tip>
+  Inside a webhook handler you should use `context.octokit` instead, which is already authenticated for the correct installation.
+</Tip>
+
+---
+
+### `app.receive(event)`
+
+Manually dispatches a webhook event through the Probot event pipeline. Useful in tests or when integrating Probot with a custom HTTP layer.
+
+<ParamField body="event" type="WebhookEvent" required>
+  An object with the following shape:
+
+  | Field | Type | Description |
+  |---|---|---|
+  | `name` | `string` | The webhook event name (e.g. `"issues"`) |
+  | `id` | `string` | A unique delivery ID (e.g. a UUID) |
+  | `payload` | `object` | The parsed webhook JSON payload |
+</ParamField>
+
+```js
+await probot.receive({
+  id: "abc-123",
+  name: "issues",
+  payload: {
+    action: "opened",
+    issue: { number: 1, title: "Bug report" },
+    repository: { name: "hello-world", owner: { login: "octocat" } },
+    sender: { type: "User" },
+    installation: { id: 12345678 },
+  },
+});
+```
+
+---
+
+### `app.ready()`
+
+Returns a `Promise<this>` that resolves once Probot has finished its internal async initialization (cache setup, logger creation, Octokit construction, and webhook binding). In most cases you don't need to call this explicitly — `on`, `onAny`, and `onError` queue handlers automatically.
+
+```js
+const probot = new Probot({ appId: 123, privateKey: "..." });
+await probot.ready();
+// Probot is now fully initialized
+```
+
+---
+
+### `app.getNodeMiddleware(options?)`
+
+Returns a Promise that resolves to a standard Node.js `(req, res, next)` middleware function that handles incoming GitHub webhook requests. Mount it in your own Express/Fastify/http server.
+
+<ParamField body="options.path" type="string">
+  Override the webhook URL path. Falls back to the `webhookPath` constructor option.
+</ParamField>
+
+<ParamField body="options.log" type="Logger">
+  Override the logger used by the middleware.
+</ParamField>
+
+```js
+import http from "node:http";
+import { Probot } from "probot";
+
+const probot = new Probot({ appId: 123, privateKey: "..." });
+
+probot.on("issues.opened", async (context) => {
+  await context.octokit.issues.createComment(
+    context.issue({ body: "Hello!" }),
+  );
+});
+
+const middleware = await probot.getNodeMiddleware();
+http.createServer(middleware).listen(3000);
+```
+
+---
+
+## Properties
+
+### `app.log`
+
+The [pino](https://getpino.io) `Logger` instance scoped to `{ name: "probot" }`. Use it for structured logging from within your app outside of a webhook handler context.
+
+```js
+probot.log.info("Server started");
+probot.log.error({ err }, "Something went wrong");
+```
+
+---
+
+### `app.webhooks`
+
+The underlying `@octokit/webhooks` `Webhooks` instance that powers event routing. You can use its full API directly if you need fine-grained control (e.g. `webhooks.verifyAndReceive`).
+
+---
+
+### `app.webhookPath`
+
+The URL path string that webhook events are expected to arrive on. Reflects either the `webhookPath` constructor option or the default `"/api/github/webhooks"`.
+
+```js
+console.log(probot.webhookPath); // "/api/github/webhooks"
+```
+
+---
+
+### `app.version`
+
+The current Probot version string. Identical to `Probot.version`.
+
+```js
+console.log(probot.version); // e.g. "13.4.2"
+```
+
+---
+
+## Full Example
+
+```js
+import { Probot } from "probot";
+
+const probot = new Probot({
+  appId: 123,
+  privateKey: "contents of your .pem file",
+  secret: "your-webhook-secret",
+});
+
+probot.on("issues.opened", async (context) => {
+  const comment = context.issue({ body: "Thanks for opening this issue!" });
+  return context.octokit.issues.createComment(comment);
+});
+```
